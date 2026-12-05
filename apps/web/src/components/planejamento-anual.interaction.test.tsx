@@ -61,7 +61,7 @@ it('recalcula a receita de outubro até dezembro sem alterar meses anteriores ne
   expect(field('Receita estimada de Nov').value).toBe('2500')
   expect(field('Receita estimada de Dez').value).toBe('2500')
   expect(field('Fatura Teste de Dez').value).toBe('200')
-  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.cells[6].textContent
   expect(balance('Out')).toBe('200')
   expect(balance('Nov')).toBe('2400')
   expect(balance('Dez')).toBe('4600')
@@ -69,8 +69,8 @@ it('recalcula a receita de outubro até dezembro sem alterar meses anteriores ne
 
 it('recalcula o caixa ao pagar/desmarcar faturas atuais e futuras sem mudar o orçamento', async () => {
   await mount()
-  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
-  const budget=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[5].textContent
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.cells[6].textContent
+  const budget=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.cells[5].textContent
   expect(balance('Out')).toBe('200');expect(balance('Dez')).toBe('1600')
   const original=client.getQueryData<CartaoDoAno[]>(['annual','alice',2031])!
   await act(async()=>{
@@ -132,17 +132,32 @@ it('mantém o rascunho após falha de conexão e permite reaplicar', async () =>
   expect(container.textContent).toContain('Alterações salvas')
 })
 
-it('não ignora silenciosamente uma fatura apagada e aceita zero explícito', async () => {
+it('grava zero ao limpar uma fatura anteriormente preenchida', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
   await mount()
   await change('Fatura Teste de Out', '')
   await apply()
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
-  expect(post).not.toHaveBeenCalled()
-  expect(container.textContent).toContain('use 0 quando não houver valor')
-  await change('Fatura Teste de Out', '0')
-  await apply()
   expect(post).toHaveBeenCalledWith('/finance/planejamento', { year: 2031, meses: [{ month: 10, cards: [{ cardId: 'card', amount: 0 }] }] })
+  expect(field('Fatura Teste de Out').value).toBe('0')
+})
+
+it('mostra zero sem lançar faturas e não copia zeros implícitos sobre valores futuros', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+  await mount()
+  const cards = client.getQueryData<CartaoDoAno[]>(['annual', 'alice', 2031])!
+  await act(async () => {
+    client.setQueryData(['annual', 'alice', 2031], cards.map(card => ({
+      ...card, monthly_breakdown: card.monthly_breakdown!.filter(row => row.month !== 10),
+    })))
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  expect(field('Fatura Teste de Out').value).toBe('0')
+  expect(post).not.toHaveBeenCalled()
+  const repeat = container.querySelector<HTMLButtonElement>('button[aria-label="Repetir os valores de Out até dezembro"]')!
+  await act(async () => repeat.click())
+  expect(field('Fatura Teste de Nov').value).toBe('200')
+  expect(field('Fatura Teste de Dez').value).toBe('200')
 })
 
 it('remove o rascunho de um cartão excluído sem bloquear o restante do planejamento', async () => {
@@ -158,7 +173,7 @@ it('remove o rascunho de um cartão excluído sem bloquear o restante do planeja
 it('não exige fatura anterior à criação do cartão e mantém lançamentos retroativos reais', async () => {
   await mount()
   const card:CartaoDoAno={id:'card',name:'Teste',color:'#000',created_year:2031,created_month:12,monthly_breakdown:[{month:12,amount:'200'}]}
-  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.cells[6].textContent
   await act(async()=>{client.setQueryData(['annual','alice',2031],[card]);await new Promise(resolve=>setTimeout(resolve,10))})
   expect(balance('Out')).toBe('400');expect(balance('Dez')).toBe('2000')
   await act(async()=>{client.setQueryData(['annual','alice',2031],[{...card,monthly_breakdown:[...card.monthly_breakdown!,{month:10,amount:'50'}]}]);await new Promise(resolve=>setTimeout(resolve,10))})

@@ -39,7 +39,6 @@ export function projectCardPayoff(data: PayoffSnapshot, start: Period) {
   if (end.year > 2100) return { months, timeline: [], projection: { ...base, status: 'out_of_range' as const } }
 
   const groupedAll = new Map<number, { total: bigint; paid: bigint; open: bigint; invoice_count: number }>()
-  const recordedByMonth = new Map<number, Set<string>>()
   for (const expense of data.expenses) {
     const i = index(expense)
     const entry = groupedAll.get(i) ?? { total: 0n, paid: 0n, open: 0n, invoice_count: 0 }
@@ -49,47 +48,36 @@ export function projectCardPayoff(data: PayoffSnapshot, start: Period) {
     else entry.open += amount
     entry.invoice_count++
     groupedAll.set(i, entry)
-    const recorded = recordedByMonth.get(i) ?? new Set<string>()
-    recorded.add(expense.card_id)
-    recordedByMonth.set(i, recorded)
+
   }
   const timelineStart = index(start)
   const timelineEnd = Math.max(index(end), timelineStart)
   const timeline = Array.from({ length: timelineEnd - timelineStart + 1 }, (_, offset) => {
     const p = period(timelineStart + offset)
     const aggregate = groupedAll.get(index(p)) ?? { total: 0n, paid: 0n, open: 0n, invoice_count: 0 }
-    const eligibleCards = data.cards.filter(card => card.created_year == null || card.created_month == null || index({ year: card.created_year, month: card.created_month }) <= index(p))
-    const recorded = recordedByMonth.get(index(p)) ?? new Set<string>()
     return {
       ...p,
       total: money(aggregate.total),
       paid: money(aggregate.paid),
       open: money(aggregate.open),
       invoice_count: aggregate.invoice_count,
-      missing_count: eligibleCards.filter(card => !recorded.has(card.id)).length,
+      missing_count: 0,
     }
   })
   if (months.some(p => index(p) < index(start))) return { months, timeline, projection: { ...base, status: 'past_due' as const } }
   const configs = new Map(data.configs.map(c => [index(c), c]))
-  const expenses = new Map(data.expenses.map(e => [`${index(e)}:${e.card_id}`, e]))
   const currentBalance = configs.get(index(start))?.balance
   const missingBalance = currentBalance == null
-  const missingMonths: (Period & { cards: string[] })[] = []
-  let cardExpenses = 0n, fixedBills = 0n
+  const cardExpenses = data.expenses.filter(e => !e.paid && index(e) >= timelineStart && index(e) <= timelineEnd)
+    .reduce((sum, expense) => sum + cents(expense.amount), 0n)
+  let fixedBills = 0n
   const paymentStatus = new Map(data.bill_payments.map(p => [`${index(p)}:${p.bill_id}`, Boolean(p.paid)]))
   for (let i = index(start); i <= index(end); i++) {
-    const missingCards: string[] = []
-    for (const card of data.cards) {
-      const expense = expenses.get(`${i}:${card.id}`)
-      if (!expense) missingCards.push(card.name)
-      else if (!expense.paid) cardExpenses += cents(expense.amount)
-    }
     for (const bill of data.fixed_bills) {
       if (!paymentStatus.get(`${i}:${bill.id}`)) fixedBills += cents(bill.amount)
     }
-    if (missingCards.length) missingMonths.push({ ...period(i), cards: missingCards })
   }
-  if (missingBalance || missingMonths.length) return { months, timeline, projection: { ...base, status: 'incomplete' as const, missingBalance, missingMonths } }
+  if (missingBalance) return { months, timeline, projection: { ...base, status: 'incomplete' as const, missingBalance, missingMonths: [] } }
 
   const balanceAtStart = cents(currentBalance!)
   return { months, timeline, projection: {

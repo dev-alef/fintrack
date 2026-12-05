@@ -10,11 +10,11 @@ describe('Previsão dos próximos três meses',()=>{
     expect(r.months.map(m=>[m.year,m.month,m.balance])).toEqual([[2031,12,'400.00'],[2032,1,'1000.00'],[2032,2,'1700.00']])
     expect(r.months[0].opening_balance).toBe('-100.00')
   })
-  it('não inventa saldo quando falta fatura, e propaga a lacuna',()=>{
+  it('considera faturas sem lançamento como zero após a virada do ano',()=>{
     const f=fixture();f.expenses.splice(2,1)
     const r=projectThreeMonths(f,{year:2031,month:11})
-    expect(r.months.map(m=>m.balance)).toEqual(['400.00',null,null])
-    expect(r.months[2].missing).toEqual([{year:2032,month:1,fields:['Fatura de Cartão']}])
+    expect(r.months.map(m=>m.balance)).toEqual(['400.00','1200.00','1900.00'])
+    expect(r.months[2].missing).toEqual([])
   })
   it('saldo e receita ausentes diferem de zero explícito',()=>{
     const f=fixture();f.configs[0].balance=null;f.configs[1].estimated_income=null

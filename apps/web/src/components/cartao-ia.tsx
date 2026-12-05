@@ -1,4 +1,3 @@
-import type { CashForecast } from "@/lib/cash-forecast"
 import { useEffect, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { Sparkles } from "lucide-react"
@@ -37,7 +36,6 @@ type Props = {
   totalFaturas: number
   /** Valor ja pago das faturas - o mesmo papel de contasFixasPagas. */
   faturasPagasValor: number
-  dezembro?: CashForecast
   investimentos: number
   patrimonio: number
   /** Valor ja pago das contas fixas - a contagem sozinha nao diz quanto falta em dinheiro. */
@@ -102,7 +100,6 @@ export function CartaoIA({
   faturasPagas,
   totalFaturas,
   faturasPagasValor,
-  dezembro,
   investimentos,
   patrimonio,
   contasFixasPagas,
@@ -125,7 +122,7 @@ export function CartaoIA({
   const fatiaInvestida = patrimonio > 0 ? Math.round((investimentos / patrimonio) * 100) : 0
 
   const frases = [
-    sobrou == null ? 'Informe o Saldo Atual e complete as faturas para calcular a sobra deste mês.' : sobrou >= 0 ? `Pelo planejamento, devem sobrar ${formata(sobrou)} neste mês.` : `Pelo planejamento, faltariam ${formata(Math.abs(sobrou))} neste mês.`,
+    sobrou == null ? 'Informe o Saldo Atual para calcular a sobra deste mês.' : sobrou >= 0 ? `Pelo planejamento, devem sobrar ${formata(sobrou)} neste mês.` : `Pelo planejamento, faltariam ${formata(Math.abs(sobrou))} neste mês.`,
     faltamPagar > 0
       ? `Falta${faltamPagar === 1 ? "" : "m"} ${faltamPagar} ${
           faltamPagar === 1 ? "conta" : "contas"
@@ -136,13 +133,6 @@ export function CartaoIA({
     meta ? `${meta.titulo} está em ${progressoMeta}% da sua meta.` : `Você tem ${formata(investimentos)} investidos.`,
     faturas > 0 ? `As faturas dos cartões estão em ${formata(faturas)}.` : "Nenhuma fatura lançada neste mês.",
   ]
-
-  const saldoDezembro = dezembro?.balance ?? null
-  if (saldoDezembro != null) {
-    frases.push(saldoDezembro >= 0
-      ? `Seu saldo previsto para dezembro é ${formata(saldoDezembro)}.`
-      : `Em dezembro seu saldo previsto é negativo em ${formata(Math.abs(saldoDezembro))}.`)
-  }
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -263,25 +253,6 @@ export function CartaoIA({
               />
             )}
           </div>
-
-          {/* O fim do ano, com a conta aberta.
-
-              Cada parcela aparece com o nome de onde saiu. Numero sobre o
-              proprio dinheiro sem origem visivel nao se confere, e o que nao
-              se confere nao se usa para decidir nada. */}
-          {dezembro && (
-            <div className="mt-6 border-t border-border pt-5">
-              <p className="text-xs uppercase tracking-[0.1em] text-muted">Saldo previsto em dezembro</p>
-              <p className="mt-1.5 text-2xl tabular-nums" style={{color:saldoDezembro != null && saldoDezembro < 0 ? "var(--expense)" : "var(--income)"}}>
-                {saldoDezembro == null ? "Planejamento incompleto" : formata(saldoDezembro)}
-              </p>
-              <p className="mt-2 text-sm text-muted">Parte do Saldo Atual e desconta contas fixas e faturas em aberto. A receita estimada entra apenas nos meses seguintes ao selecionado, até dezembro. O saldo entra uma única vez; valores pagos, investimentos e metas ficam fora desta previsão.</p>
-              <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer">Ver cálculo e dados faltantes</summary>
-                <p className="mt-2">Saldo Atual: {dezembro.currentBalance == null ? "Não informado" : formata(dezembro.currentBalance)}</p>
-                {dezembro.months.map((m,index) => <p key={m.month} className="mt-1">{new Date(2026,m.month-1,1).toLocaleDateString('pt-BR',{month:'long'})}: {m.flow == null ? `Faltam ${m.missing.join(' e ')}` : index===0 ? `descontar ${formata(-m.flow)} em aberto` : `receita menos compromissos em aberto: ${formata(m.flow)}`}{m.balance!=null&&` · saldo previsto ${formata(m.balance)}`}</p>)}
-              </details>
-            </div>
-          )}
 
           {children && <div className="mt-6 space-y-6 border-t border-border pt-5 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-5">{children}</div>}
 

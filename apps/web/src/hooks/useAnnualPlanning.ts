@@ -27,7 +27,7 @@ function toPayload(draft: YearDraft): MonthPayload[] {
       month,
       ...(row.receita !== undefined && { estimated_income: row.receita === '' ? null : amount(row.receita, `a receita de ${monthName(month)}`) }),
       ...(row.saldo !== undefined && { balance: row.saldo === '' ? null : amount(row.saldo, `o saldo de ${monthName(month)}`, true) }),
-      ...(row.cartoes && { cards: Object.entries(row.cartoes).map(([cardId, value]) => ({ cardId, amount: amount(value, `a fatura de ${monthName(month)}`) })) }),
+      ...(row.cartoes && { cards: Object.entries(row.cartoes).map(([cardId, value]) => ({ cardId, amount: amount(value || '0', `a fatura de ${monthName(month)}`) })) }),
     }
   })
 }
@@ -92,16 +92,20 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
     return {
       receita: draft[month]?.receita ?? inputValue(income),
       saldo: draft[month]?.saldo ?? inputValue(month === mesAtual ? config?.balance : row?.balance),
-      cartoes: Object.fromEntries(cartoes.map(card => [card.id, draft[month]?.cartoes?.[card.id] ?? inputValue(card.monthly_breakdown?.find(b => b.month === month)?.amount)])),
+      cartoes: Object.fromEntries(cartoes.map(card => [card.id, draft[month]?.cartoes?.[card.id] ?? inputValue(card.monthly_breakdown?.find(b => b.month === month)?.amount ?? 0)])),
     }
   }
   function repetirParaBaixo(month: number) {
     const source = valorAtual(month)
+    const filledInvoices = Object.fromEntries(cartoes.flatMap(card => {
+      const value = draft[month]?.cartoes?.[card.id] ?? card.monthly_breakdown?.find(row => row.month === month)?.amount
+      return value == null ? [] : [[card.id, String(value || '0')]]
+    }))
     edit(current => {
       const next = { ...current }
       for (let m = month + 1; m <= 12; m++) {
         next[m] = { ...next[m], receita: source.receita,
-          cartoes: { ...next[m]?.cartoes, ...Object.fromEntries(Object.entries(source.cartoes).filter(([, value]) => value !== '')) } }
+          cartoes: { ...next[m]?.cartoes, ...filledInvoices } }
       }
       return next
     })
@@ -209,16 +213,11 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
   // The same draft-aware projection feeds the annual table and December card.
   const previsao = forecastCash(base === '' ? null : Number(base), mesAtual, Array.from({ length: 12 }, (_, i) => {
     const month = i + 1, value = valorAtual(month), row = linhas.find(line => line.month === month)
-    const openCards = cartoes.filter(card => {
-      const relevant = value.cartoes[card.id] !== '' || card.created_year == null || card.created_month == null
-        || card.created_year * 12 + card.created_month <= ano * 12 + month
-      return relevant && !card.monthly_breakdown?.find(b => b.month === month)?.paid
-    })
+    const openCards = cartoes.filter(card => !card.monthly_breakdown?.find(row => row.month === month)?.paid)
     return {
       month, income: value.receita === '' ? null : Number(value.receita),
       fixedBills: month === mesAtual ? openFixedBills : row?.open_fixed_bills == null ? null : Number(row.open_fixed_bills),
-      invoices: openCards.some(card => !value.cartoes[card.id]?.trim()) ? null
-        : openCards.reduce((sum, card) => sum + Math.round(Number(value.cartoes[card.id]) * 100), 0) / 100,
+      invoices: openCards.reduce((sum, card) => sum + Math.round(Number(value.cartoes[card.id]) * 100), 0) / 100,
     }
   }))
 

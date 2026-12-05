@@ -33,20 +33,17 @@ describe('Saldo no mês de quitação', () => {
     expect(afterBillPayment.status).toBe('ready')
     if (afterBillPayment.status === 'ready') expect(afterBillPayment.balance).toBe('299.40')
   })
-  it('lista meses com faturas ausentes e não calcula sem saldo atual', () => {
+  it('exige saldo inicial mesmo com faturas ausentes valendo zero', () => {
     const data = snapshot()
     data.configs = [{ ...start, balance: null }]
     data.expenses.splice(3, 1)
-    expect(projectCardPayoff(data, start).projection).toEqual({ start, end: { year: 2027, month: 1 }, status: 'incomplete', missingBalance: true, missingMonths: [
-      { year: 2027, month: 1, cards: ['B'] },
-    ] })
+    expect(projectCardPayoff(data, start).projection).toEqual({ start, end: { year: 2027, month: 1 }, status: 'incomplete', missingBalance: true, missingMonths: [] })
   })
   it('não pula meses intermediários vazios', () => {
     const data = snapshot()
     data.expenses[2] = { ...data.expenses[2], month: 3 }
     const result = projectCardPayoff(data, start).projection
-    expect(result.status).toBe('incomplete')
-    if (result.status === 'incomplete') expect(result.missingMonths.map(m => m.month)).toEqual([1, 2, 3])
+    expect(result).toMatchObject({ status: 'ready', fixed_bills: '1601.60', card_expenses: '500.50', balance: '-1102.00' })
   })
   it('bloqueia saldo se houver pendência anterior ao saldo base', () => {
     const data = snapshot()

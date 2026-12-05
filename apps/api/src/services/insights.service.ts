@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { getSummary } from './transaction.service'
-import { getBillPayments, getCardExpenses, getMonthlyConfig, getCardAnnualTotal } from './finance.service'
+import { getBillPayments, getCardExpenses, getMonthlyConfig } from './finance.service'
 import { listInvestments, getPortfolioSummary } from './investments.service'
 import { listGoals } from './goals.service'
 
@@ -12,7 +12,7 @@ export async function generateInsights(userId: string) {
   const month = now.getMonth() + 1
   const year = now.getFullYear()
 
-  const [summary, bills, expenses, config, investments, portfolio, goals, cards] = await Promise.all([
+  const [summary, bills, expenses, config, investments, portfolio, goals] = await Promise.all([
     getSummary(userId, String(month), String(year)),
     getBillPayments(userId, month, year),
     getCardExpenses(userId, month, year),
@@ -20,7 +20,6 @@ export async function generateInsights(userId: string) {
     listInvestments(userId),
     getPortfolioSummary(userId),
     listGoals(userId),
-    getCardAnnualTotal(userId, year),
   ])
 
   const { total_income, total_expense } = summary.totals
@@ -36,10 +35,6 @@ export async function generateInsights(userId: string) {
   const saldo = Number(config?.balance || 0)
   const missing: string[] = []
   if (config?.balance == null) missing.push('Saldo Atual')
-  for (const card of cards) {
-    if (card.created_year != null && card.created_month != null && card.created_year * 12 + card.created_month > year * 12 + month) continue
-    if (!expenses.some((invoice: { card_id: string }) => invoice.card_id === card.id)) missing.push(`Fatura de ${card.name}`)
-  }
   const leftover = missing.length ? null : (Math.round(saldo * 100) - Math.round(openBills * 100) - Math.round(openCards * 100)) / 100
 
 
@@ -79,7 +74,7 @@ export async function generateInsights(userId: string) {
       ).join('\n')
 
   const prompt = `Você é um assistente financeiro pessoal chamado Provisão. Analise os dados financeiros completos do usuário e forneça insights práticos, motivadores e personalizados em português brasileiro.
-O Saldo Atual é o dinheiro disponível hoje e já considera receitas recebidas e pagamentos feitos. A receita estimada do mês é uma referência de orçamento e não deve ser somada novamente ao saldo deste mês. A sobra atual desconta somente contas e faturas em aberto. Não desconte pagamentos concluídos novamente. Nos meses futuros, some a receita estimada ao saldo previsto anterior e desconte compromissos em aberto; não some saldos manuais futuros. Não confunda resultado do orçamento (receita menos despesas integrais) com saldo disponível. Não acrescente receitas a receber ou períodos futuros sem dados explícitos. Se a sobra estiver incompleta, explique os campos faltantes, sem assumir zero nem afirmar um saldo previsto.
+O Saldo Atual é o dinheiro disponível hoje e já considera receitas recebidas e pagamentos feitos. A receita estimada do mês é uma referência de orçamento e não deve ser somada novamente ao saldo deste mês. A sobra atual desconta somente contas e faturas em aberto. Não desconte pagamentos concluídos novamente. Nos meses futuros, some a receita estimada ao saldo previsto anterior e desconte compromissos em aberto; não some saldos manuais futuros. Não confunda resultado do orçamento (receita menos despesas integrais) com saldo disponível. Faturas sem lançamento valem zero. Não acrescente receitas a receber ou períodos futuros sem dados explícitos. Se a sobra estiver incompleta, explique os campos faltantes, sem assumir zero nem afirmar um saldo previsto.
 
 === RESUMO DO MÊS (${now.toLocaleString('pt-BR', { month: 'long' })} de ${year}) ===
 - Receita estimada: R$ ${estimatedIncome.toFixed(2)}
