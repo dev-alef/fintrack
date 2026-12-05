@@ -24,13 +24,13 @@ afterEach(async () => {
 })
 
 async function mount() {
-  client.setQueryData(['annualSummary', 'alice', 2031], Array.from({ length: 12 }, (_, i) => ({ month: i + 1, estimated_income: '1000', total_fixed_bills: '100', total_card_expenses: '200' })))
+  client.setQueryData(['annualSummary', 'alice', 2031], Array.from({ length: 12 }, (_, i) => ({ month: i + 1, estimated_income: '1000', total_fixed_bills: '100', open_fixed_bills:'100', total_card_expenses: '200' })))
   client.setQueryData(['annual', 'alice', 2031], [{ id: 'card', name: 'Teste', color: '#000', monthly_breakdown: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, amount: '200' })) }])
   function TestPlanning() {
     const { data: linhas = [] } = useQuery<LinhaDoAno[]>({ queryKey: ['annualSummary', 'alice', 2031], queryFn: async () => client.getQueryData(['annualSummary', 'alice', 2031])!, staleTime: Infinity })
     const { data: cartoes = [] } = useQuery<CartaoDoAno[]>({ queryKey: ['annual', 'alice', 2031], queryFn: async () => client.getQueryData(['annual', 'alice', 2031])!, staleTime: Infinity })
-    const planning = useAnnualPlanning({ userId: 'alice', ano: 2031, mesAtual: 10, config: { balance: '500', estimated_income: linhas.find(row => row.month === 10)?.estimated_income ?? null }, linhas, cartoes, fixedBills: 100 })
-    return <><button onClick={() => planning.removeCard('card')}>Confirmar exclusão do cartão</button><PlanejamentoAnual ano={2031} mesAtual={10} saldoAtual={500} linhas={linhas} cartoes={cartoes} planning={planning} formata={value => String(value)} /></>
+    const planning = useAnnualPlanning({ userId: 'alice', ano: 2031, mesAtual: 10, config: { balance: '500', estimated_income: linhas.find(row => row.month === 10)?.estimated_income ?? null }, linhas, cartoes, fixedBills: 100, openFixedBills: 100 })
+    return <><button onClick={() => planning.removeCard('card')}>Confirmar exclusão do cartão</button><button onClick={() => planning.confirmaFatura(2031,10,'card',300,planning.faturaEmRascunho(10,'card'))}>Confirmar edição mensal</button><button onClick={() => planning.salvarFatura(10,'card',planning.valorAtual(10).cartoes.card)}>Salvar fatura mensal</button><PlanejamentoAnual ano={2031} mesAtual={10} linhas={linhas} cartoes={cartoes} planning={planning} formata={value => String(value)} /></>
   }
   await act(async () => root.render(
     <QueryClientProvider client={client}>
@@ -61,6 +61,29 @@ it('recalcula a receita de outubro até dezembro sem alterar meses anteriores ne
   expect(field('Receita estimada de Nov').value).toBe('2500')
   expect(field('Receita estimada de Dez').value).toBe('2500')
   expect(field('Fatura Teste de Dez').value).toBe('200')
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
+  expect(balance('Out')).toBe('200')
+  expect(balance('Nov')).toBe('2400')
+  expect(balance('Dez')).toBe('4600')
+})
+
+it('recalcula o caixa ao pagar/desmarcar faturas atuais e futuras sem mudar o orçamento', async () => {
+  await mount()
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
+  const budget=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[5].textContent
+  expect(balance('Out')).toBe('200');expect(balance('Dez')).toBe('1600')
+  const original=client.getQueryData<CartaoDoAno[]>(['annual','alice',2031])!
+  await act(async()=>{
+    client.setQueryData(['annual','alice',2031],original.map(card=>({...card,monthly_breakdown:card.monthly_breakdown!.map(row=>({...row,paid:row.month===10||row.month===11}))})))
+    await new Promise(resolve=>setTimeout(resolve,10))
+  })
+  expect(balance('Out')).toBe('400');expect(balance('Dez')).toBe('2000')
+  expect(budget('Out')).toBe('700')
+  await act(async()=>{
+    client.setQueryData(['annual','alice',2031],original)
+    await new Promise(resolve=>setTimeout(resolve,10))
+  })
+  expect(balance('Out')).toBe('200');expect(balance('Dez')).toBe('1600')
 })
 
 it('não perde uma edição feita enquanto a gravação anterior está em andamento', async () => {
@@ -130,4 +153,86 @@ it('remove o rascunho de um cartão excluído sem bloquear o restante do planeja
   await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Confirmar exclusão do cartão')!.click())
   await apply()
   expect(post).toHaveBeenCalledWith('/finance/planejamento', { year: 2031, meses: [{ month: 11, estimated_income: 2700 }, { month: 12, estimated_income: 2700 }] })
+})
+
+it('não exige fatura anterior à criação do cartão e mantém lançamentos retroativos reais', async () => {
+  await mount()
+  const card:CartaoDoAno={id:'card',name:'Teste',color:'#000',created_year:2031,created_month:12,monthly_breakdown:[{month:12,amount:'200'}]}
+  const balance=(month:string)=>field(`Receita estimada de ${month}`).closest('tr')!.querySelectorAll('td')[6].textContent
+  await act(async()=>{client.setQueryData(['annual','alice',2031],[card]);await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(balance('Out')).toBe('400');expect(balance('Dez')).toBe('2000')
+  await act(async()=>{client.setQueryData(['annual','alice',2031],[{...card,monthly_breakdown:[...card.monthly_breakdown!,{month:10,amount:'50'}]}]);await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(balance('Out')).toBe('350');expect(balance('Dez')).toBe('1950')
+})
+
+it('não marca como paga uma fatura que só existe no rascunho', async () => {
+  const post=vi.spyOn(api,'post').mockResolvedValue({data:{}})
+  await mount()
+  await act(async()=>{client.setQueryData(['annual','alice',2031],[{id:'card',name:'Teste',color:'#000',monthly_breakdown:[]}]);await new Promise(resolve=>setTimeout(resolve,10))})
+  await change('Fatura Teste de Out','200')
+  const payment=container.querySelector<HTMLButtonElement>('[aria-label="Fatura Teste de Out paga"]')!
+  expect(payment.disabled).toBe(true)
+  await act(async()=>payment.click())
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('reconcilia o valor confirmado no campo mensal sem sobrescrever os outros rascunhos', async () => {
+  const post=vi.spyOn(api,'post').mockResolvedValue({data:{}})
+  await mount()
+  await change('Fatura Teste de Out','450')
+  await change('Receita estimada de Dez','2000')
+  await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar edição mensal')!.click())
+  expect(field('Fatura Teste de Out').value).toBe('300')
+  await apply()
+  expect(post).toHaveBeenCalledWith('/finance/planejamento',{year:2031,meses:[{month:12,estimated_income:2000}]})
+})
+
+it('bloqueia escritas simultâneas, publica o valor confirmado e conserva a edição posterior',async()=>{
+  let finish!:(value:unknown)=>void
+  const post=vi.spyOn(api,'post').mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+  await mount()
+  await change('Fatura Teste de Out','300')
+  const send=()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Salvar fatura mensal')!.click()
+  await act(async()=>{send();send();await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(post).toHaveBeenCalledTimes(1)
+  expect([...container.querySelectorAll('button')].find(b=>b.textContent?.includes('Aplicando'))?.disabled).toBe(true)
+  expect(post).toHaveBeenCalledTimes(1)
+  await change('Fatura Teste de Out','100')
+  await act(async()=>{finish({data:{}});await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(client.getQueryData<CartaoDoAno[]>(['annual','alice',2031])![0].monthly_breakdown!.find(r=>r.month===10)?.amount).toBe('300')
+  expect(field('Fatura Teste de Out').value).toBe('100')
+  expect(container.textContent).toContain('Alterações ainda não aplicadas')
+  post.mockResolvedValue({data:{}})
+  await apply()
+  expect(post).toHaveBeenLastCalledWith('/finance/planejamento',{year:2031,meses:[{month:10,cards:[{cardId:'card',amount:100}]}]})
+})
+
+it('mantém o bloqueio quando o Dashboard é remontado antes de confirmar a escrita',async()=>{
+  let finish!:(value:unknown)=>void
+  const post=vi.spyOn(api,'post').mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+  const send=()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Salvar fatura mensal')!.click()
+  await mount();await change('Fatura Teste de Out','300')
+  await act(async()=>send())
+  await act(async()=>root.render(null))
+  await mount()
+  await act(async()=>send())
+  expect(post).toHaveBeenCalledTimes(1)
+  await act(async()=>{finish({data:{}});await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(field('Fatura Teste de Out').value).toBe('300')
+  post.mockResolvedValue({data:{}})
+  await change('Fatura Teste de Out','100')
+  await act(async()=>send())
+  expect(post).toHaveBeenLastCalledWith('/finance/cards/expenses',{year:2031,month:10,cardId:'card',amount:100})
+})
+
+it('limpa o erro da fatura após recuperar o salvamento pelo lote',async()=>{
+  vi.spyOn(api,'post').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({data:{}})
+  await mount();await change('Fatura Teste de Out','300')
+  await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Salvar fatura mensal')!.click())
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(container.textContent).toContain('Não foi possível salvar a fatura')
+  await apply()
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
+  expect(container.textContent).toContain('Alterações salvas')
+  expect(container.textContent).not.toContain('Não foi possível salvar a fatura')
 })

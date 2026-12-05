@@ -27,6 +27,24 @@ async function contaComCartao(nome = 'Nubank') {
 }
 
 describe('Planejamento do ano', () => {
+  it('devolve pendências por mês mesmo sem configuração e mantém isolamento entre contas', async () => {
+    const a=await contaComCartao(), b=await contaComCartao('Alheio')
+    const bill=await request(app).post('/finance/bills').set('Cookie',a.cookie).send({name:'Internet',amount:100,due_day:10})
+    expect(bill.status).toBe(201)
+    await request(app).post('/finance/bills').set('Cookie',b.cookie).send({name:'Outra conta',amount:999,due_day:10}).expect(201)
+    const annual=()=>request(app).get(`/finance/annual?year=${ANO}`).set('Cookie',a.cookie)
+    let r=await annual()
+    expect(r.status).toBe(200);expect(r.body).toHaveLength(12)
+    expect(r.body[0]).toMatchObject({month:1,estimated_income:null,balance:null,total_fixed_bills:'100.00',open_fixed_bills:'100.00'})
+    await request(app).post('/finance/payments/toggle').set('Cookie',a.cookie).send({billId:bill.body.id,month:2,year:ANO,paid:true}).expect(200)
+    r=await annual()
+    expect(r.body[1]).toMatchObject({month:2,estimated_income:null,total_fixed_bills:'100.00',open_fixed_bills:'0'})
+    expect(r.body[2].open_fixed_bills).toBe('100.00')
+    await request(app).post('/finance/payments/toggle').set('Cookie',a.cookie).send({billId:bill.body.id,month:2,year:ANO,paid:false}).expect(200)
+    expect((await annual()).body[1].open_fixed_bills).toBe('100.00')
+    expect((await request(app).get(`/finance/annual?year=${ANO}`).set('Cookie',b.cookie)).body[1].open_fixed_bills).toBe('999.00')
+  })
+
   it('aplica receita e saldo juntos, preserva os outros meses e persiste na releitura', async () => {
     const { cookie, cartaoId } = await contaComCartao()
     const config = (month: number) => request(app).get(`/finance/config?year=${ANO}&month=${month}`).set('Cookie', cookie)

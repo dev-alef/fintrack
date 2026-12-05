@@ -229,7 +229,7 @@ describe('Assistente inicial',()=>{
   it('endpoint dos três meses é autenticado e isolado',async()=>{
     const a=await account(),b=await account();for(const month of [9,10,11,12])await request(app).post('/finance/config').set('Cookie',a.cookie).send({month,year:2031,balance:100,estimated_income:1000})
     expect((await request(app).get('/finance/forecast/three-months?month=9&year=2031')).status).toBe(401)
-    const own=await request(app).get('/finance/forecast/three-months?month=9&year=2031').set('Cookie',a.cookie);expect(own.body.months.map((m:any)=>m.balance)).toEqual(['2100.00','3100.00','4100.00'])
+    const own=await request(app).get('/finance/forecast/three-months?month=9&year=2031').set('Cookie',a.cookie);expect(own.body.months.map((m:any)=>m.balance)).toEqual(['1100.00','2100.00','3100.00'])
     const other=await request(app).get('/finance/forecast/three-months?month=9&year=2031').set('Cookie',b.cookie);expect(other.body.months.every((m:any)=>m.balance===null)).toBe(true)
     expect((await request(app).get('/finance/forecast/three-months?month=13&year=2031').set('Cookie',a.cookie)).status).toBe(400)
   })

@@ -68,6 +68,8 @@ export async function upsertCardExpense(userId: string, cardId: string, month: n
 export async function getCardAnnualTotal(userId: string, year: number) {
   const result = await query(
     `SELECT cc.id, cc.name, cc.color,
+       extract(year from cc.created_at)::int AS created_year,
+       extract(month from cc.created_at)::int AS created_month,
        COALESCE(SUM(ce.amount), 0) as annual_total,
        json_agg(json_build_object('month', ce.month, 'amount', ce.amount, 'paid', ce.paid) ORDER BY ce.month) as monthly_breakdown
      FROM credit_cards cc
@@ -215,7 +217,7 @@ export async function upsertMonthlyConfig(userId: string, month: number, year: n
 export async function getAnnualSummary(userId: string, year: number) {
   const result = await query(
     `SELECT
-       mc.month,
+       months.month,
        mc.estimated_income,
        mc.balance,
        mc.investments,
@@ -225,14 +227,23 @@ export async function getAnnualSummary(userId: string, year: number) {
          WHERE fb.user_id = $1 AND fb.active = TRUE
        ), 0) as total_fixed_bills,
        COALESCE((
+         SELECT SUM(fb.amount)
+         FROM fixed_bills fb
+         WHERE fb.user_id = $1 AND fb.active = TRUE AND NOT EXISTS (
+           SELECT 1 FROM bill_payments bp
+           WHERE bp.user_id = $1 AND bp.bill_id = fb.id AND bp.year = $2
+             AND bp.month = months.month AND bp.paid = TRUE
+         )
+       ), 0) as open_fixed_bills,
+       COALESCE((
          SELECT SUM(ce.amount)
          FROM card_expenses ce
          JOIN credit_cards cc ON ce.card_id = cc.id
-         WHERE cc.user_id = $1 AND ce.year = $2 AND ce.month = mc.month
+         WHERE cc.user_id = $1 AND ce.year = $2 AND ce.month = months.month
        ), 0) as total_card_expenses
-     FROM monthly_config mc
-     WHERE mc.user_id = $1 AND mc.year = $2
-     ORDER BY mc.month ASC`,
+     FROM generate_series(1, 12) AS months(month)
+     LEFT JOIN monthly_config mc ON mc.user_id = $1 AND mc.year = $2 AND mc.month = months.month
+     ORDER BY months.month ASC`,
     [userId, year]
   )
   return result.rows

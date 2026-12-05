@@ -1,4 +1,3 @@
-import { forecastCash } from "@/lib/cash-forecast"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowDownToLine } from "lucide-react"
 import api from "../services/api"
@@ -13,6 +12,8 @@ export type CartaoDoAno = {
   id: string
   name: string
   color: string
+  created_year?: number | null
+  created_month?: number | null
   monthly_breakdown?: { month: number; amount: string | number; paid?: boolean }[]
 }
 
@@ -21,6 +22,7 @@ export type LinhaDoAno = {
   estimated_income: string | null
   balance?: string | null
   total_fixed_bills: string
+  open_fixed_bills?: string
   total_card_expenses: string
 }
 
@@ -50,7 +52,6 @@ export type LinhaDoAno = {
  */
 export function PlanejamentoAnual({
   ano,
-  saldoAtual,
   mesAtual,
   cartoes,
   linhas,
@@ -58,7 +59,6 @@ export function PlanejamentoAnual({
   planning,
 }: {
   ano: number
-  saldoAtual: number | null
   mesAtual: number
   cartoes: CartaoDoAno[]
   linhas: LinhaDoAno[]
@@ -73,11 +73,7 @@ export function PlanejamentoAnual({
   // fixa muda o ano inteiro, e isso se faz na lista acima, não célula a célula.
   const fixasPorMes = Number(linhas[0]?.total_fixed_bills || 0)
 
-  const acumulado = forecastCash(saldoAtual, mesAtual, MESES.map((_,i) => {
-    const month=i+1, value=valorAtual(month)
-    return {month, income:value.receita === "" ? null : Number(value.receita), fixedBills:fixasPorMes,
-      invoices:cartoes.some(c => !value.cartoes[c.id]?.trim()) ? null : cartoes.reduce((sum,c) => sum+Number(value.cartoes[c.id]),0)}
-  }))
+  const acumulado = planning.previsao
 
   const marcarFatura = useMutation({
     mutationFn: (d: { cardId: string; month: number; paid: boolean }) =>
@@ -111,7 +107,7 @@ export function PlanejamentoAnual({
           use <ArrowDownToLine className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" /> para repetir também as faturas preenchidas.
         </p>
         <p className="basis-full text-xs text-muted">
-          “Sobra no mês” é receita menos contas fixas e faturas daquele mês. “Saldo acumulado previsto” começa no Saldo Atual do mês selecionado e leva o resultado para os seguintes; campos vazios deixam a projeção incompleta. Confira a prévia e clique em Aplicar alterações para salvar o planejamento, incluindo a configuração do mês.
+          “Resultado do orçamento” é receita menos todas as contas fixas e faturas daquele mês. O “Saldo acumulado previsto” parte do Saldo Atual e desconta somente os valores em aberto; a receita entra apenas nos meses seguintes. Campos necessários vazios deixam a projeção incompleta. Confira a prévia e clique em Aplicar alterações para salvar.
         </p>
 
         <PlanningActions planning={planning} />
@@ -133,7 +129,7 @@ export function PlanejamentoAnual({
                   antiga e faz falta: sem ela, para saber o que sai no mes e
                   preciso somar de cabeca as colunas de cartao mais as fixas. */}
               <TableHead className="text-right">Gastos</TableHead>
-              <TableHead className="text-right">Sobra no mês</TableHead>
+              <TableHead className="text-right">Resultado do orçamento</TableHead>
               <TableHead className="text-right">Saldo acumulado previsto</TableHead>
               <TableHead />
             </TableRow>
@@ -175,8 +171,10 @@ export function PlanejamentoAnual({
                   </TableCell>
 
                   {cartoes.map((c) => {
-                    const pago = c.monthly_breakdown?.find((x) => x.month === mes)?.paid ?? false
+                    const persisted = c.monthly_breakdown?.find((x) => x.month === mes)
+                    const pago = persisted?.paid ?? false
                     const temValor = Number(v.cartoes[c.id] || 0) > 0
+                    const valorSalvo = persisted != null && Number(persisted.amount) === Number(v.cartoes[c.id])
                     return (
                       <TableCell key={c.id} className="text-right">
                         <div className="flex items-center justify-end gap-2">
@@ -200,10 +198,12 @@ export function PlanejamentoAnual({
                           {temValor && (
                             <button
                               type="button"
+                              disabled={!valorSalvo || marcarFatura.isPending}
+                              title={!valorSalvo ? 'Aplique o valor da fatura antes de marcar o pagamento' : undefined}
                               onClick={() => marcarFatura.mutate({ cardId: c.id, month: mes, paid: !pago })}
                               aria-pressed={pago}
                               aria-label={`Fatura ${c.name} de ${nome} paga`}
-                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
                               style={{ background: pago ? "var(--success)" : "transparent" }}
                             >
                               <span

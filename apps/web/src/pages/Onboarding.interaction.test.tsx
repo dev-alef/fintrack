@@ -34,7 +34,7 @@ beforeEach(()=>{
   client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})
 })
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();client.clear();sessionStorage.clear();localStorage.clear();vi.unstubAllGlobals();vi.resetAllMocks()})
-async function mount(){await act(async()=>root.render(<MemoryRouter initialEntries={['/assistente-inicial?conversation=1']} future={{v7_startTransition:true,v7_relativeSplatPath:true}}><ThemeProvider><QueryClientProvider client={client}><Onboarding/></QueryClientProvider></ThemeProvider></MemoryRouter>))}
+async function mount(){await act(async()=>root.render(<MemoryRouter initialEntries={['/assistente-inicial?conversation=1']}><ThemeProvider><QueryClientProvider client={client}><Onboarding/></QueryClientProvider></ThemeProvider></MemoryRouter>))}
 
 it('explica a revisão sem seleção e oferece selecionar prontos ou continuar depois',async()=>{
   await mount()

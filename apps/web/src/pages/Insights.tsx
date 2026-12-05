@@ -5,15 +5,14 @@ import api from '../services/api'
 import { useSession } from '../lib/auth-client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { INSIGHTS_CACHE_KEY } from '@/lib/insights-cache'
 
 type Resultado = {
   insights: string
-  summary: { total_income: string; total_expense: string; balance: string }
+  summary: { total_income: string; total_expense: string; balance: string | number | null; missing?: string[] }
 }
 
 type Guardado = { userId: string; resultado: Resultado; geradoEm: string }
-
-const CHAVE = 'provisao:insights'
 
 /**
  * A analise fica guardada em sessionStorage, e nao em estado local: assim ela
@@ -29,7 +28,7 @@ const CHAVE = 'provisao:insights'
 function leGuardado(userId?: string): Guardado | null {
   if (!userId) return null
   try {
-    const bruto = sessionStorage.getItem(CHAVE)
+    const bruto = sessionStorage.getItem(INSIGHTS_CACHE_KEY)
     if (!bruto) return null
     const dado = JSON.parse(bruto) as Guardado
     return dado.userId === userId ? dado : null
@@ -63,7 +62,7 @@ export default function Insights() {
       const novo: Guardado = { userId: userId ?? '', resultado: data, geradoEm: new Date().toISOString() }
       setGuardado(novo)
       try {
-        sessionStorage.setItem(CHAVE, JSON.stringify(novo))
+        sessionStorage.setItem(INSIGHTS_CACHE_KEY, JSON.stringify(novo))
       } catch {
         // Cota estourada ou modo restrito: a analise continua na tela, so nao
         // sobrevive a navegacao. Falhar aqui seria pior que degradar.
@@ -136,12 +135,14 @@ export default function Insights() {
                 <CardContent className="p-4">
                   <p className="mb-1 text-xs text-muted">{item.label}</p>
                   <p className={`text-lg font-bold ${item.color}`}>
-                    {Number(item.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    {item.value == null ? 'Planejamento incompleto' : Number(item.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                   </p>
                 </CardContent>
               </Card>
             ))}
           </div>
+
+          {!!result.summary.missing?.length && <p role="status" className="text-sm text-muted">Para calcular a sobra do mês, preencha: {result.summary.missing.join(', ')}.</p>}
 
           <Card>
             <CardContent className="p-7">

@@ -12,7 +12,7 @@ const fmt = (v: string) => Number(v).toLocaleString('pt-BR', { style: 'currency'
 export function ThreeMonthForecastView({ data }: { data: Forecast }) {
   return <section aria-labelledby="three-month-title">
     <h3 id="three-month-title" className="font-semibold text-text">Sobra prevista para os próximos 3 meses</h3>
-    <p className="mt-1 text-sm text-muted">A partir de {label(data.start)}: Saldo Atual + receitas estimadas − contas fixas − faturas. O resultado de cada mês passa para o seguinte; o Saldo Atual entra uma única vez.</p>
+    <p className="mt-1 text-sm text-muted">Em {label(data.start)}, parte do Saldo Atual e desconta somente contas e faturas em aberto. Nos meses seguintes, soma a receita estimada ao resultado anterior e desconta os compromissos em aberto. O Saldo Atual entra uma única vez.</p>
     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
       {data.months.map(m => <div key={`${m.year}-${m.month}`} className="min-w-0 rounded-xl border border-border p-3">
         <h4 className="text-sm capitalize text-muted">{label(m)}</h4>
@@ -22,12 +22,12 @@ export function ThreeMonthForecastView({ data }: { data: Forecast }) {
         </>}
         <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer">{m.missing.length ? 'Ver o que falta' : 'Ver cálculo'}</summary>
           {m.missing.length ? m.missing.map(p => <p key={`${p.year}-${p.month}`} className="mt-2">{label(p)}: {p.fields.join(', ')}.</p>) : <dl className="mt-2 space-y-1">
-            {[['Saldo previsto anterior', m.opening_balance], ['+ Receita', m.income], ['− Contas fixas', m.fixed_bills], ['− Faturas', m.card_expenses]].map(([name, value]) => <div key={name} className="flex flex-wrap justify-between gap-1"><dt>{name}</dt><dd>{value == null ? 'Não informado' : fmt(value)}</dd></div>)}
+            {[['Saldo previsto anterior', m.opening_balance], ['+ Receita estimada', m.income], ['− Contas em aberto', m.fixed_bills], ['− Faturas em aberto', m.card_expenses]].map(([name, value]) => <div key={name} className="flex flex-wrap justify-between gap-1"><dt>{name}</dt><dd>{value == null ? 'Não informado' : fmt(value)}</dd></div>)}
           </dl>}
         </details>
       </div>)}
     </div>
-    <p className="mt-2 text-xs text-muted">Considera contas fixas ativas repetidas mensalmente e todas as faturas, inclusive pagas, seguindo a Sobra prevista no mês. Não inclui investimentos, metas ou caixa profissional. Preencha as receitas e faturas no Planejamento do ano; informe zero quando não houver valor.</p>
+    <p className="mt-2 text-xs text-muted">Considera contas fixas ativas e faturas ainda não pagas. Mantenha o Saldo Atual atualizado após receber ou pagar. Não inclui investimentos, metas ou caixa profissional. Preencha as receitas dos meses seguintes e as faturas no Planejamento do ano; informe zero quando não houver valor.</p>
   </section>
 }
 export function ThreeMonthForecast({ userId, month, year }: { userId: string; month: number; year: number }) {

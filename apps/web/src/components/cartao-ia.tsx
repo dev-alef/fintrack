@@ -19,7 +19,7 @@ type Meta = { titulo: string; atual: number; alvo: number }
 
 type Props = {
   children?: ReactNode
-  sobrou: number
+  sobrou: number | null
   contasFixas: number
   faturas: number
   /** Contas fixas JA pagas no mes, em quantidade. */
@@ -125,7 +125,7 @@ export function CartaoIA({
   const fatiaInvestida = patrimonio > 0 ? Math.round((investimentos / patrimonio) * 100) : 0
 
   const frases = [
-    sobrou >= 0 ? `Pelo planejamento, devem sobrar ${formata(sobrou)} neste mês.` : `Pelo planejamento, faltariam ${formata(Math.abs(sobrou))} neste mês.`,
+    sobrou == null ? 'Informe o Saldo Atual e complete as faturas para calcular a sobra deste mês.' : sobrou >= 0 ? `Pelo planejamento, devem sobrar ${formata(sobrou)} neste mês.` : `Pelo planejamento, faltariam ${formata(Math.abs(sobrou))} neste mês.`,
     faltamPagar > 0
       ? `Falta${faltamPagar === 1 ? "" : "m"} ${faltamPagar} ${
           faltamPagar === 1 ? "conta" : "contas"
@@ -275,10 +275,10 @@ export function CartaoIA({
               <p className="mt-1.5 text-2xl tabular-nums" style={{color:saldoDezembro != null && saldoDezembro < 0 ? "var(--expense)" : "var(--income)"}}>
                 {saldoDezembro == null ? "Planejamento incompleto" : formata(saldoDezembro)}
               </p>
-              <p className="mt-2 text-sm text-muted">Saldo Atual + receitas estimadas − contas fixas − faturas, do mês selecionado até dezembro. O saldo entra uma única vez; investimentos e metas ficam fora desta previsão.</p>
+              <p className="mt-2 text-sm text-muted">Parte do Saldo Atual e desconta contas fixas e faturas em aberto. A receita estimada entra apenas nos meses seguintes ao selecionado, até dezembro. O saldo entra uma única vez; valores pagos, investimentos e metas ficam fora desta previsão.</p>
               <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer">Ver cálculo e dados faltantes</summary>
                 <p className="mt-2">Saldo Atual: {dezembro.currentBalance == null ? "Não informado" : formata(dezembro.currentBalance)}</p>
-                {dezembro.months.map(m => <p key={m.month} className="mt-1">{new Date(2026,m.month-1,1).toLocaleDateString('pt-BR',{month:'long'})}: {m.flow == null ? `Faltam ${m.missing.join(' e ')}` : `sobra ${formata(m.flow)}`}</p>)}
+                {dezembro.months.map((m,index) => <p key={m.month} className="mt-1">{new Date(2026,m.month-1,1).toLocaleDateString('pt-BR',{month:'long'})}: {m.flow == null ? `Faltam ${m.missing.join(' e ')}` : index===0 ? `descontar ${formata(-m.flow)} em aberto` : `receita menos compromissos em aberto: ${formata(m.flow)}`}{m.balance!=null&&` · saldo previsto ${formata(m.balance)}`}</p>)}
               </details>
             </div>
           )}

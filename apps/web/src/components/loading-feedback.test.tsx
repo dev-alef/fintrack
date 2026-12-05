@@ -32,7 +32,7 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 async function mount(content: ReactNode) {
-  await act(async () => root.render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><ThemeProvider><QueryClientProvider client={client}>{content}</QueryClientProvider></ThemeProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><ThemeProvider><QueryClientProvider client={client}>{content}</QueryClientProvider></ThemeProvider></MemoryRouter>))
 }
 async function tick(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 async function fill(selector: string, value: string) {

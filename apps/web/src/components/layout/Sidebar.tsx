@@ -5,6 +5,7 @@ import { signOut } from "../../lib/auth-client"
 import { Logo } from "../logo"
 import { ThemeToggle } from "../theme-toggle"
 import { cn } from "@/lib/utils"
+import { clearInsightsCache } from '@/lib/insights-cache'
 
 const links = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -107,7 +108,7 @@ export default function Sidebar({ isMobile = false, isOpen = false, onClose }: S
             // navegacao. Ela e verificada por userId ao ser lida, mas apagar no
             // logout evita que ela sequer permaneca no navegador depois que a
             // pessoa saiu - e o que ela descreve sao as financas dela.
-            sessionStorage.removeItem("provisao:insights")
+            clearInsightsCache()
             navigate("/login")
           }}
           className="flex items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm text-muted hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"

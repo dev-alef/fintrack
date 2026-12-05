@@ -1,4 +1,3 @@
-import { forecastCash } from "@/lib/cash-forecast"
 import { OnboardingInvitation } from "@/components/onboarding-invitation"
 import { Link } from "react-router-dom"
 import { ColorPicker } from "@/components/color-picker"
@@ -6,7 +5,7 @@ import { ThreeMonthForecast } from "@/components/three-month-forecast"
 import { CardPayoffForecast } from "@/components/card-payoff-forecast"
 import { LoansSummary } from "@/components/loans-summary"
 import { usePortfolio } from "@/hooks/usePortfolio"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { CartaoIA } from "@/components/cartao-ia"
 import { GraficoAno } from "@/components/grafico-ano"
@@ -22,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { calculateMonthlyCashflow } from "@/lib/monthly-cashflow"
-import { PlanejamentoAnual, type CartaoDoAno } from "@/components/planejamento-anual"
+import { PlanejamentoAnual, type CartaoDoAno, type LinhaDoAno } from "@/components/planejamento-anual"
 import { useAnnualPlanning } from "@/hooks/useAnnualPlanning"
 import { PlanningActions } from "@/components/planning-actions"
 import { LoadingState } from '@/components/loading-state'
@@ -65,6 +64,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const [showNewCard, setShowNewCard] = useState(false)
   const [showNewBill, setShowNewBill] = useState(false)
   const qc = useQueryClient()
+  const monthlyEdited = useRef(new Set<string>())
 
   const inv = (keys: string[]) => [...keys, "threeMonthForecast"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
 
@@ -73,9 +73,11 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const { data: expenses = [], isLoading: expensesLoading, isError: expensesError } = useQuery<CardExpense[]>({ queryKey: ["expenses", userId, month, year], queryFn: () => api.get(`/finance/cards/expenses?month=${month}&year=${year}`).then((r) => r.data) })
   const { data: savedConfig, isLoading: configLoading, isError: configError } = useQuery<Config>({ queryKey: ["config", userId, month, year], queryFn: () => api.get(`/finance/config?month=${month}&year=${year}`).then((r) => r.data) })
   const { data: annual = [], isLoading: annualCardsLoading, isError: annualCardsError } = useQuery<AnnualCard[]>({ queryKey: ["annual", userId, year], queryFn: () => api.get(`/finance/cards/annual?year=${year}`).then((r) => r.data) })
-  const { data: savedAnnualSummary = [], isLoading: annualLoading, isError: annualError } = useQuery<{ month: number; estimated_income: string | null; balance?: string | null; total_fixed_bills: string; total_card_expenses: string }[]>({ queryKey: ["annualSummary", userId, year], queryFn: () => api.get(`/finance/annual?year=${year}`).then((r) => r.data) })
+  const { data: savedAnnualSummary = [], isLoading: annualLoading, isError: annualError } = useQuery<LinhaDoAno[]>({ queryKey: ["annualSummary", userId, year], queryFn: () => api.get(`/finance/annual?year=${year}`).then((r) => r.data) })
 
-  const planning = useAnnualPlanning({ userId, ano: year, mesAtual: month, config: savedConfig, linhas: savedAnnualSummary, cartoes: annual, fixedBills: bills.reduce((sum, bill) => sum + Number(bill.amount), 0) })
+  const planning = useAnnualPlanning({ userId, ano: year, mesAtual: month, config: savedConfig, linhas: savedAnnualSummary, cartoes: annual,
+    fixedBills: bills.reduce((sum, bill) => sum + Number(bill.amount), 0),
+    openFixedBills: bills.filter(bill => !bill.paid).reduce((sum, bill) => sum + Math.round(Number(bill.amount) * 100), 0) / 100 })
   const currentDraft = planning.valorAtual(month)
   const config: Config = { estimated_income: currentDraft.receita === "" ? null : currentDraft.receita, balance: currentDraft.saldo === "" ? null : currentDraft.saldo }
   const annualSummary = Array.from({ length: 12 }, (_, i) => {
@@ -102,15 +104,18 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const createBill = useMutation({ mutationFn: (d: unknown) => api.post("/finance/bills", d), onSuccess: () => { inv(["payments", "annualSummary", "cardPayoff"]); setShowNewBill(false); setNewBill({ name: "", amount: "", due_day: "" }) } })
   const updateBill = useMutation({ mutationFn: ({ id, ...d }: { id: string; name?: string; amount?: number; due_day?: number }) => api.put(`/finance/bills/${id}`, d), onSuccess: () => { inv(["payments", "annualSummary", "cardPayoff"]); setEditingBill(null) } })
   const deleteBill = useMutation({ mutationFn: (id: string) => api.delete(`/finance/bills/${id}`), onSuccess: () => inv(["payments", "annualSummary", "cardPayoff"]) })
-  const togglePayment = useMutation({ mutationFn: (d: unknown) => api.post("/finance/payments/toggle", d), onSuccess: () => inv(["payments"]) })
-  const setExpense = useMutation({ mutationFn: (d: unknown) => api.post("/finance/cards/expenses", d), onSuccess: () => inv(["expenses", "annual", "annualSummary", "cardPayoff"]) })
+  const togglePayment = useMutation({ mutationFn: (d: unknown) => api.post("/finance/payments/toggle", d), onSuccess: () => inv(["payments", "annualSummary", "cardPayoff"]) })
   const toggleCardExpense = useMutation({ mutationFn: (d: unknown) => api.post("/finance/cards/expenses/toggle", d), onSuccess: () => inv(["expenses", "annual", "cardPayoff"]) })
 
+  const previewExpenses = annual.map(card => ({
+    card_id: card.id, card_name: card.name, color: card.color,
+    amount: currentDraft.cartoes[card.id],
+    paid: card.monthly_breakdown?.find(row => row.month === month)?.paid ?? false,
+  }))
   const monthlyCashflow = calculateMonthlyCashflow({
     currentBalance: config?.balance,
-    estimatedIncome: config?.estimated_income,
     fixedBills: bills,
-    cardInvoices: expenses,
+    cardInvoices: previewExpenses,
   })
   const totalBills = monthlyCashflow.fixedBills
   const totalPaid = bills.filter((b) => b.paid).reduce((s, b) => s + Number(b.amount), 0)
@@ -118,26 +123,19 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   // Faturas entram na mesma conta das contas fixas no cartao da IA. So conta
   // fatura com valor: cartao cadastrado sem lancamento no mes nao e um
   // compromisso em aberto, e contaria como "faltando pagar" sem nada a pagar.
-  const faturasLancadas = expenses.filter((e) => Number(e.amount) > 0)
+  const faturasLancadas = previewExpenses.filter((e) => Number(e.amount) > 0)
   const faturasPagasLista = faturasLancadas.filter((e) => e.paid)
   const faturasPagasValor = faturasPagasLista.reduce((s, e) => s + Number(e.amount), 0)
   const estimatedIncome = Number(config?.estimated_income || 0)
   const investments = portfolio.reduce((sum, entry) => sum + Math.round(Number(entry.total_current) * 100), 0) / 100
-  const leftover = monthlyCashflow.monthEndBalance
+  const leftover = planning.previsao.months[0]?.balance ?? null
   // Metas são um bolso separado neste produto; cada parcela aparece no total.
   const guardadoEmMetas = goals.reduce((s, g) => s + Number(g.current_amount || 0), 0)
 
   const currentBalance = Number(config?.balance || 0)
   const patrimonio = currentBalance + investments + guardadoEmMetas
 
-  const projecaoAno = forecastCash(config?.balance == null ? null : Number(config.balance), month,
-    Array.from({length:12},(_,i) => {
-      const m = i+1, row = annualSummary.find(r => Number(r.month) === m)
-      const invoices = annual.map(c => planning.valorAtual(m).cartoes[c.id])
-      return {month:m, income:row?.estimated_income == null ? null : Number(row.estimated_income),
-        fixedBills:Number(row?.total_fixed_bills ?? totalBills),
-        invoices:invoices.some(v => v === "") ? null : invoices.reduce<number>((sum,v) => sum+Number(v),0)}
-    }))
+  const projecaoAno = planning.previsao
 
   // O grafico passou de "ultimos 6 meses" para o ano inteiro. A serie vem do
   // annualSummary, que a tela ja buscava para a tabela do fim da pagina - nao
@@ -267,19 +265,18 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
               { label: "Contas fixas", value: totalBills, tone: "text-warning" as const },
               { label: "Faturas cartões", value: totalCards, tone: "text-expense" as const },
               { label: "Contas e faturas", value: totalBills + totalCards, tone: "text-expense" as const },
-              { label: "Sobra prevista no mês", value: leftover, tone: leftover >= 0 ? "text-income" as const : "text-expense" as const, breakdown: true },
+              { label: "Sobra prevista no mês", value: leftover, tone: leftover == null ? "text-muted" as const : leftover >= 0 ? "text-income" as const : "text-expense" as const, breakdown: true },
             ].map((item) => (
               <Card key={item.label}>
                 <CardContent className="p-4">
                   <p className="mb-1 text-xs text-muted">{item.label}</p>
-                  <p className={cn("text-base font-bold", item.tone)}>{fmt(item.value)}</p>
+                  <p className={cn("text-base font-bold", item.tone)}>{item.value == null ? "Planejamento incompleto" : fmt(item.value)}</p>
                   {"breakdown" in item && <dl className="mt-2 space-y-1 text-[11px] leading-tight text-muted">
-                    <div className="flex justify-between gap-1"><dt>Receita estimada</dt><dd className="shrink-0 tabular-nums">{fmt(estimatedIncome)}</dd></div>
-                    <div className="flex justify-between gap-1"><dt>+ Saldo Atual</dt><dd className="shrink-0 tabular-nums">{fmt(currentBalance)}</dd></div>
-                    <div className="flex justify-between gap-1"><dt>− Contas fixas</dt><dd className="shrink-0 tabular-nums">{fmt(totalBills)}</dd></div>
-                    <div className="flex justify-between gap-1"><dt>− Faturas</dt><dd className="shrink-0 tabular-nums">{fmt(totalCards)}</dd></div>
+                    <div className="flex justify-between gap-1"><dt>Saldo Atual</dt><dd className="shrink-0 tabular-nums">{config.balance == null ? "Não informado" : fmt(currentBalance)}</dd></div>
+                    <div className="flex justify-between gap-1"><dt>− Contas em aberto</dt><dd className="shrink-0 tabular-nums">{fmt(monthlyCashflow.openFixedBills)}</dd></div>
+                    <div className="flex justify-between gap-1"><dt>− Faturas em aberto</dt><dd className="shrink-0 tabular-nums">{fmt(monthlyCashflow.openCardInvoices)}</dd></div>
                   </dl>}
-                  {"breakdown" in item && <p className={cn("mt-2 text-xs", item.tone)}>{leftover < 0 ? "Previsão de fechar o mês no negativo." : leftover > 0 ? "Previsão de fechar o mês com saldo positivo." : "Previsão de fechar o mês sem sobra."}</p>}
+                  {"breakdown" in item && <p className={cn("mt-2 text-xs", item.tone)}>{leftover == null ? "Informe o Saldo Atual e as faturas em aberto para calcular." : leftover < 0 ? "Previsão de fechar o mês no negativo." : leftover > 0 ? "Previsão de fechar o mês com saldo positivo." : "Previsão de fechar o mês sem sobra."}</p>}
                 </CardContent>
               </Card>
             ))}
@@ -374,7 +371,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
               </div>
             ))}
             <p className="text-xs leading-relaxed text-muted">
-              A receita se repete deste mês até dezembro. O Saldo Atual entra uma única vez e recalcula o acumulado dos meses seguintes. Confira a prévia e clique em Aplicar alterações para salvar. O app não tem conexão bancária para atualizar o saldo sozinho.
+              Informe o dinheiro disponível hoje, já considerando o que recebeu e pagou. A sobra deste mês desconta apenas contas e faturas em aberto; a receita estimada entra na previsão dos meses seguintes e se repete até dezembro. Atualize o Saldo Atual após movimentações e clique em Aplicar alterações para salvar. O app não tem conexão bancária.
             </p>
             <PlanningActions planning={planning} />
             </>}
@@ -423,7 +420,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                         dar como mexer nisso aqui, onde o mes e administrado. */}
                     <button
                       type="button"
-                      disabled={val <= 0}
+                      disabled={val <= 0 || Number(currentDraft.cartoes[c.id]) !== val || toggleCardExpense.isPending || planning.salvando}
                       onClick={() => toggleCardExpense.mutate({ cardId: c.id, month, year, paid: !exp?.paid })}
                       aria-pressed={!!exp?.paid}
                       aria-label={`Marcar fatura ${c.name} como ${exp?.paid ? "em aberto" : "paga"}`}
@@ -442,32 +439,26 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                         {c.name} <span className="text-xs font-normal text-muted">dia {c.due_day}</span>
                       </p>
                     </div>
-                    {/* O `val` entra na key de proposito.
-
-                        Este campo e nao-controlado (defaultValue) e grava no
-                        blur. Sem o valor na key, React reaproveita o input
-                        quando o dado muda por outro caminho - a tabela do ano
-                        logo abaixo edita a MESMA fatura -, o campo segue
-                        exibindo o numero velho, e o proximo blur grava o velho
-                        por cima do novo, sem ninguem digitar nada.
-
-                        Reproduzido: valor alterado para 1500 por outra via,
-                        um foco e um Tab no campo, e a fatura voltou para
-                        687,40. Com o valor na key o input remonta e passa a
-                        refletir o dado atual. */}
+                    {/* Both editors share the same draft. Monthly blur saves
+                        that value and reconciles only the acknowledged field. */}
                     <Input
-                      key={`exp-${c.id}-${month}-${year}-${exp?.amount ?? "missing"}`}
                       type="number"
                       step="0.01"
+                      min="0"
+                      disabled={planning.salvando}
                       placeholder="Não informado"
                       aria-label={`Valor da fatura ${c.name}`}
-                      defaultValue={exp?.amount ?? ""}
+                      value={currentDraft.cartoes[c.id] ?? ''}
+                      onChange={e => {
+                        monthlyEdited.current.add(`${year}:${month}:${c.id}`)
+                        planning.editaCartao(month, c.id, e.target.value)
+                      }}
                       onBlur={(e) => {
+                        if (!monthlyEdited.current.delete(`${year}:${month}:${c.id}`)) return
                         if (e.target.value === "") {
-                          e.target.value = exp?.amount ?? ""
                           return
                         }
-                        setExpense.mutate({ cardId: c.id, month, year, amount: Number(e.target.value) })
+                        planning.salvarFatura(month, c.id, e.target.value)
                       }}
                       className="w-[110px] text-right"
                     />
@@ -480,6 +471,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                   </div>
                 )
               })}
+              {planning.erro && <p role="alert" className="text-sm text-danger">{planning.erro}</p>}
               {cards.length === 0 && <p className="text-sm text-muted">Nenhum cartão cadastrado</p>}
               {/* Mesmo rodape das despesas fixas, logo abaixo: pago, total e o
                   que falta. So o total dizia quanto as faturas somam, nao
@@ -608,7 +600,6 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
             <PlanejamentoAnual
               key={year}
               planning={planning}
-              saldoAtual={config?.balance == null ? null : Number(config.balance)}
               ano={year}
               mesAtual={month}
               cartoes={annual}
