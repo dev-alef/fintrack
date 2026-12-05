@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server'
+import { StaticRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Dashboard from './Dashboard'
 
@@ -23,7 +23,7 @@ function fixture() {
   seed('payments', [month, year], [{ id: 'bill', name: 'Luz', amount: '100.00' }])
   seed('expenses', [month, year], [{ card_id: 'card', card_name: 'Cartão', amount: '200.00' }])
   seed('config', [month, year], { estimated_income: '1000.00', balance: '100.00', investments: '99999.00' })
-  seed('annual', [year], [])
+  seed('annual', [year], [{id:'card',name:'Cartão',color:'#000',monthly_breakdown:[{month,amount:'200.00'}]}])
   seed('annualSummary', [year], [])
   seed('summary', [String(month), String(year)], { byCategory: [] })
   seed('goals', [], [{ id: 'goal', title: 'Reserva', current_amount: '300.00', target_amount: '600.00', progress_pct: '50' }])
@@ -45,8 +45,8 @@ describe('Patrimônio no Dashboard', () => {
     const html = render(fixture())
     expect(cardValue(html, 'Patrimônio total')).toBe(fmt(1600))
     expect(cardValue(html, '> Investimentos')).toBe(fmt(1200))
-    expect(html).toContain('+ Saldo Atual')
-    expect(cardValue(html, 'Sobra prevista no mês')).toBe(fmt(800))
+    expect(html).toContain('Saldo Atual')
+    expect(cardValue(html, 'Sobra prevista no mês')).toBe(fmt(-200))
     expect(html).not.toContain('Saldo estimado ao fim do mês')
     expect(html).toContain('Sobra prevista no mês')
     expect(html).not.toContain('id="dash-investments"')
@@ -57,7 +57,7 @@ describe('Patrimônio no Dashboard', () => {
     const now = new Date()
     client.setQueryData(['config', 'alice', now.getMonth() + 1, now.getFullYear()], { estimated_income: '100.00', balance: '100.00' })
     const html = render(client)
-    expect(cardValue(html, 'Sobra prevista no mês')).toBe(fmt(-100))
+    expect(cardValue(html, 'Sobra prevista no mês')).toBe(fmt(-200))
     expect(html).toContain('Previsão de fechar o mês no negativo.')
     expect(html).not.toContain('Saldo estimado ao fim do mês')
   })
@@ -100,11 +100,42 @@ describe('Patrimônio no Dashboard', () => {
 })
 
 describe('Saldo de dezembro e meses seguintes', () => {
+  it('usa o exemplo informado sem somar receita ou descontar novamente valores pagos', () => {
+    vi.useFakeTimers();vi.setSystemTime(new Date('2031-12-05T15:00:00Z'))
+    try {
+      const client=fixture(), month=12, year=2031
+      client.setQueryData(['config','alice',month,year],{estimated_income:'3390.00',balance:'5231.00'})
+      client.setQueryData(['payments','alice',month,year],[{id:'open',name:'Contas',amount:'2273.80',paid:false},{id:'paid',name:'Já paga',amount:'100.00',paid:true}])
+      client.setQueryData(['annual','alice',year],[
+        {id:'card',name:'Cartão',color:'#000',monthly_breakdown:[{month,amount:'1901.00',paid:false}]},
+        {id:'paid-card',name:'Já pago',color:'#000',monthly_breakdown:[{month,amount:'150.00',paid:true}]},
+      ])
+      let html=render(client)
+      expect(cardValue(html,'Sobra prevista no mês')).toBe(fmt(1056.20))
+      expect(cardValue(html,'Saldo previsto em dezembro')).toBe(fmt(1056.20))
+      expect(html).toContain('Resultado do orçamento')
+      expect(html).toContain('− Contas em aberto')
+      client.setQueryData(['config','alice',month,year],{estimated_income:null,balance:'5231.00'})
+      html=render(client)
+      expect(cardValue(html,'Sobra prevista no mês')).toBe(fmt(1056.20))
+      expect(cardValue(html,'Saldo previsto em dezembro')).toBe(fmt(1056.20))
+    } finally {vi.useRealTimers()}
+  })
+
+  it('não apresenta sobra monetária quando uma fatura em aberto não tem valor conhecido', () => {
+    const client=fixture(),month=new Date().getMonth()+1,year=new Date().getFullYear()
+    client.setQueryData(['annual','alice',year],[{id:'card',name:'Cartão',color:'#000',monthly_breakdown:[]}])
+    expect(cardValue(render(client),'Sobra prevista no mês')).toBe('Planejamento incompleto')
+    client.setQueryData(['annual','alice',year],[])
+    client.setQueryData(['config','alice',month,year],{estimated_income:'1000.00',balance:null})
+    expect(cardValue(render(client),'Sobra prevista no mês')).toBe('Planejamento incompleto')
+  })
+
   it('exclui investimentos/metas e recalcula ao alterar Saldo Atual', () => {
     const client=fixture(), now=new Date(), month=now.getMonth()+1, year=now.getFullYear()
-    client.setQueryData(['annualSummary','alice',year],Array.from({length:12},(_,i)=>({month:i+1,estimated_income:'1000.00',total_fixed_bills:'100.00',total_card_expenses:'200.00'})))
+    client.setQueryData(['annualSummary','alice',year],Array.from({length:12},(_,i)=>({month:i+1,estimated_income:'1000.00',total_fixed_bills:'100.00',open_fixed_bills:'100.00',total_card_expenses:'200.00'})))
     client.setQueryData(['annual','alice',year],[{id:'card',name:'Teste',color:'#000',monthly_breakdown:Array.from({length:12},(_,i)=>({month:i+1,amount:'200.00'}))}])
-    const expected=100+(13-month)*700
+    const expected=100-300+(12-month)*700
     let html=render(client)
     expect(cardValue(html,'Saldo previsto em dezembro')).toBe(fmt(expected))
     expect(html).not.toContain('Patrimônio previsto em dezembro')

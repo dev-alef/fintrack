@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { getSummary } from './transaction.service'
-import { getBillPayments, getCardExpenses, getMonthlyConfig } from './finance.service'
+import { getBillPayments, getCardExpenses, getMonthlyConfig, getCardAnnualTotal } from './finance.service'
 import { listInvestments, getPortfolioSummary } from './investments.service'
 import { listGoals } from './goals.service'
 
@@ -12,7 +12,7 @@ export async function generateInsights(userId: string) {
   const month = now.getMonth() + 1
   const year = now.getFullYear()
 
-  const [summary, bills, expenses, config, investments, portfolio, goals] = await Promise.all([
+  const [summary, bills, expenses, config, investments, portfolio, goals, cards] = await Promise.all([
     getSummary(userId, String(month), String(year)),
     getBillPayments(userId, month, year),
     getCardExpenses(userId, month, year),
@@ -20,17 +20,27 @@ export async function generateInsights(userId: string) {
     listInvestments(userId),
     getPortfolioSummary(userId),
     listGoals(userId),
+    getCardAnnualTotal(userId, year),
   ])
 
   const { total_income, total_expense } = summary.totals
   const byCategory = summary.byCategory
 
-  const totalBills = bills.reduce((s: number, b: { amount: string }) => s + Number(b.amount), 0)
-  const totalPaid = bills.filter((b: { paid: boolean }) => b.paid).reduce((s: number, b: { amount: string }) => s + Number(b.amount), 0)
-  const totalCards = expenses.reduce((s: number, e: { amount: string }) => s + Number(e.amount), 0)
+  const total = (items: { amount: string }[]) => items.reduce((sum, item) => sum + Math.round(Number(item.amount) * 100), 0) / 100
+  const totalBills = total(bills)
+  const totalPaid = total(bills.filter((b: { paid: boolean }) => b.paid))
+  const totalCards = total(expenses)
+  const openBills = total(bills.filter((b: { paid: boolean }) => !b.paid))
+  const openCards = total(expenses.filter((e: { paid: boolean }) => !e.paid))
   const estimatedIncome = Number(config?.estimated_income || 0)
   const saldo = Number(config?.balance || 0)
-  const leftover = (Math.round(saldo * 100) + Math.round(estimatedIncome * 100) - Math.round(totalBills * 100) - Math.round(totalCards * 100)) / 100
+  const missing: string[] = []
+  if (config?.balance == null) missing.push('Saldo Atual')
+  for (const card of cards) {
+    if (card.created_year != null && card.created_month != null && card.created_year * 12 + card.created_month > year * 12 + month) continue
+    if (!expenses.some((invoice: { card_id: string }) => invoice.card_id === card.id)) missing.push(`Fatura de ${card.name}`)
+  }
+  const leftover = missing.length ? null : (Math.round(saldo * 100) - Math.round(openBills * 100) - Math.round(openCards * 100)) / 100
 
 
   // Totais da carteira de investimentos
@@ -47,8 +57,8 @@ export async function generateInsights(userId: string) {
       ).join('\n')
 
   const cardsText = expenses.length === 0 ? 'Nenhuma fatura de cartão lançada.'
-    : expenses.map((e: { card_name: string; amount: string; due_day?: number }) =>
-        `- ${e.card_name}: R$ ${Number(e.amount).toFixed(2)}${e.due_day ? ` (vence dia ${e.due_day})` : ''}`
+    : expenses.map((e: { card_name: string; amount: string; paid?: boolean; due_day?: number }) =>
+        `- ${e.card_name}: R$ ${Number(e.amount).toFixed(2)} — ${e.paid ? 'PAGA' : 'PENDENTE'}${e.due_day ? ` (vence dia ${e.due_day})` : ''}`
       ).join('\n')
 
   const categoryText = byCategory.length === 0 ? 'Nenhuma transação categorizada.'
@@ -69,15 +79,16 @@ export async function generateInsights(userId: string) {
       ).join('\n')
 
   const prompt = `Você é um assistente financeiro pessoal chamado Provisão. Analise os dados financeiros completos do usuário e forneça insights práticos, motivadores e personalizados em português brasileiro.
+O Saldo Atual é o dinheiro disponível hoje e já considera receitas recebidas e pagamentos feitos. A receita estimada do mês é uma referência de orçamento e não deve ser somada novamente ao saldo deste mês. A sobra atual desconta somente contas e faturas em aberto. Não desconte pagamentos concluídos novamente. Nos meses futuros, some a receita estimada ao saldo previsto anterior e desconte compromissos em aberto; não some saldos manuais futuros. Não confunda resultado do orçamento (receita menos despesas integrais) com saldo disponível. Não acrescente receitas a receber ou períodos futuros sem dados explícitos. Se a sobra estiver incompleta, explique os campos faltantes, sem assumir zero nem afirmar um saldo previsto.
 
 === RESUMO DO MÊS (${now.toLocaleString('pt-BR', { month: 'long' })} de ${year}) ===
 - Receita estimada: R$ ${estimatedIncome.toFixed(2)}
 - Receita registrada em transações: R$ ${Number(total_income).toFixed(2)}
 - Despesas em transações: R$ ${Number(total_expense).toFixed(2)}
 - Total contas fixas: R$ ${totalBills.toFixed(2)} (pagas: R$ ${totalPaid.toFixed(2)}, pendentes: R$ ${(totalBills - totalPaid).toFixed(2)})
-- Total faturas cartões: R$ ${totalCards.toFixed(2)}
-- Sobra prevista no mês (receita estimada + Saldo Atual - contas fixas - faturas): R$ ${leftover.toFixed(2)}
-- Saldo Atual informado: R$ ${saldo.toFixed(2)}
+- Total faturas cartões: R$ ${totalCards.toFixed(2)} (em aberto: R$ ${openCards.toFixed(2)})
+- Sobra prevista no mês (Saldo Atual − contas fixas em aberto − faturas em aberto): ${leftover == null ? `Planejamento incompleto. Faltam: ${missing.join(', ')}.` : `R$ ${leftover.toFixed(2)}`}
+- Saldo Atual informado: ${config?.balance == null ? 'Não informado' : `R$ ${saldo.toFixed(2)}`}
 - Guardado em metas: R$ ${goalsValue.toFixed(2)}
 - Patrimônio total (Saldo Atual + investimentos + metas): R$ ${patrimonio.toFixed(2)}
 
@@ -121,8 +132,11 @@ Seja direto, amigável, específico com os números reais do usuário. Não use 
       total_bills: totalBills,
       total_paid: totalPaid,
       total_cards: totalCards,
+      open_bills: openBills,
+      open_cards: openCards,
       leftover,
       balance: leftover,
+      missing,
       investments: totalCurrent,
       goals: goalsValue,
       patrimonio,

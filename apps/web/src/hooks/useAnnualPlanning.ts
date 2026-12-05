@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import api from '@/services/api'
 import type { CartaoDoAno, LinhaDoAno } from '@/components/planejamento-anual'
+import { forecastCash } from '@/lib/cash-forecast'
 
 type MonthDraft = { receita?: string; saldo?: string; cartoes?: Record<string, string> }
 type YearDraft = Record<number, MonthDraft>
@@ -9,6 +10,9 @@ type Config = { estimated_income: string | null; balance: string | null }
 type MonthPayload = { month: number; estimated_income?: number | null; balance?: number | null; cards?: { cardId: string; amount: number }[] }
 const monthName = (month: number) => new Date(2031, month - 1).toLocaleDateString('pt-BR', { month: 'long' })
 const inputValue = (value: string | number | null | undefined) => value == null ? '' : String(Number(value))
+// A request outlives a route unmount. Keep its lock with the QueryClient so
+// navigating away and back cannot issue an overlapping write for the user.
+const writes = new WeakMap<QueryClient, Set<string>>()
 
 function toPayload(draft: YearDraft): MonthPayload[] {
   const amount = (value: string, label: string, negative = false) => {
@@ -29,12 +33,20 @@ function toPayload(draft: YearDraft): MonthPayload[] {
 }
 
 /** One draft for the monthly fields and annual table, retained separately for each year. */
-export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, cartoes, fixedBills }: {
-  userId: string; ano: number; mesAtual: number; config?: Config | null; linhas: LinhaDoAno[]; cartoes: CartaoDoAno[]; fixedBills: number
+export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, cartoes, fixedBills, openFixedBills }: {
+  userId: string; ano: number; mesAtual: number; config?: Config | null; linhas: LinhaDoAno[]; cartoes: CartaoDoAno[]; fixedBills: number; openFixedBills: number
 }) {
   const qc = useQueryClient()
   const [drafts, setDrafts] = useState<Record<number, YearDraft>>({})
   const [savedYear, setSavedYear] = useState<number | null>(null)
+  const writeKey = ['planningWrite', userId]
+  const activeWrites = useIsMutating({ mutationKey: writeKey })
+  function acquireWrite() {
+    const users = writes.get(qc) ?? new Set<string>()
+    if (users.has(userId)) return false
+    users.add(userId);writes.set(qc, users);return true
+  }
+  function releaseWrite() { writes.get(qc)?.delete(userId) }
   const draft = drafts[ano] ?? {}
 
   function edit(update: (current: YearDraft) => YearDraft) {
@@ -54,6 +66,25 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
   }
   function editaCartao(month: number, cardId: string, value: string) {
     edit(current => ({ ...current, [month]: { ...current[month], cartoes: { ...current[month]?.cartoes, [cardId]: value } } }))
+  }
+  function confirmaFatura(year: number, month: number, cardId: string, amount: number, submittedDraft: string | undefined) {
+    // Publish the acknowledged value before removing its draft. Keep typing
+    // that happened after submission, and never edit the newly selected year.
+    qc.setQueryData<CartaoDoAno[]>(['annual', userId, year], current => current?.map(card => {
+      if (card.id !== cardId) return card
+      const previous = card.monthly_breakdown?.find(row => row.month === month)
+      return { ...card, monthly_breakdown: [...(card.monthly_breakdown ?? []).filter(row => row.month !== month), { ...previous, month, amount: String(amount) }] }
+    }))
+    setDrafts(current => {
+      const rows = { ...current[year] }, row = { ...rows[month] }, values = { ...row.cartoes }
+      if (values[cardId] !== submittedDraft) return current
+      delete values[cardId]
+      if (Object.keys(values).length) row.cartoes = values
+      else delete row.cartoes
+      if (Object.keys(row).length) rows[month] = row
+      else delete rows[month]
+      return { ...current, [year]: rows }
+    })
   }
   function valorAtual(month: number) {
     const row = linhas.find(line => line.month === month)
@@ -88,6 +119,7 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
   }
 
   const save = useMutation({
+    mutationKey: writeKey,
     mutationFn: async ({ year, snapshot }: { year: number; snapshot: YearDraft }) => {
       const meses = toPayload(snapshot)
       await api.post('/finance/planejamento', { year, meses })
@@ -153,19 +185,57 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
         return { ...current, [year]: remaining }
       })
       setSavedYear(year)
+      if (invoiceSave.isError && invoiceSave.variables?.year === year && meses.some(row => row.month === invoiceSave.variables?.month && row.cards?.some(card => card.cardId === invoiceSave.variables?.cardId))) invoiceSave.reset()
     },
+    onSettled: releaseWrite,
   })
 
+  const invoiceSave = useMutation({
+    mutationKey: writeKey,
+    mutationFn: async ({ year, month, cardId, value }: { year: number; month: number; cardId: string; value: string }) => {
+      const row = toPayload({ [month]: { cartoes: { [cardId]: value } } })[0]
+      const amount = row.cards![0].amount
+      await api.post('/finance/cards/expenses', { year, month, cardId, amount })
+      return amount
+    },
+    onSuccess: async (amount, { year, month, cardId, value }) => {
+      confirmaFatura(year, month, cardId, amount, value)
+      await Promise.all(['annualSummary', 'annual', 'expenses', 'cardPayoff', 'threeMonthForecast'].map(key => qc.invalidateQueries({ queryKey: [key, userId] })))
+    },
+    onSettled: releaseWrite,
+  })
+
+  const base = valorAtual(mesAtual).saldo
+  // The same draft-aware projection feeds the annual table and December card.
+  const previsao = forecastCash(base === '' ? null : Number(base), mesAtual, Array.from({ length: 12 }, (_, i) => {
+    const month = i + 1, value = valorAtual(month), row = linhas.find(line => line.month === month)
+    const openCards = cartoes.filter(card => {
+      const relevant = value.cartoes[card.id] !== '' || card.created_year == null || card.created_month == null
+        || card.created_year * 12 + card.created_month <= ano * 12 + month
+      return relevant && !card.monthly_breakdown?.find(b => b.month === month)?.paid
+    })
+    return {
+      month, income: value.receita === '' ? null : Number(value.receita),
+      fixedBills: month === mesAtual ? openFixedBills : row?.open_fixed_bills == null ? null : Number(row.open_fixed_bills),
+      invoices: openCards.some(card => !value.cartoes[card.id]?.trim()) ? null
+        : openCards.reduce((sum, card) => sum + Math.round(Number(value.cartoes[card.id]) * 100), 0) / 100,
+    }
+  }))
+
   return {
-    valorAtual, editaReceita, editaSaldo, editaCartao, repetirParaBaixo, removeCard,
+    valorAtual, editaReceita, editaSaldo, editaCartao, repetirParaBaixo, removeCard, previsao, confirmaFatura,
+    faturaEmRascunho: (month: number, cardId: string) => draft[month]?.cartoes?.[cardId],
     editado: (month: number) => draft[month] !== undefined,
     mexeu: Object.keys(draft).length > 0,
     salvo: savedYear === ano,
-    salvando: save.isPending,
+    salvando: activeWrites > 0 || save.isPending || invoiceSave.isPending,
     erro: save.isError && save.variables?.year === ano
       ? save.error instanceof Error && !('isAxiosError' in save.error) ? save.error.message : 'Não foi possível confirmar o salvamento. Suas alterações continuam aqui; tente aplicar novamente.'
-      : null,
-    aplicar: () => save.mutate({ year: ano, snapshot: draft }),
+      : invoiceSave.isError && invoiceSave.variables?.year === ano ? 'Não foi possível salvar a fatura. O valor continua no rascunho; use Aplicar alterações para tentar novamente.' : null,
+    aplicar: () => { if (acquireWrite()) save.mutate({ year: ano, snapshot: draft }) },
+    salvarFatura: (month: number, cardId: string, value: string) => {
+      if (acquireWrite()) invoiceSave.mutate({ year: ano, month, cardId, value })
+    },
   }
 }
 
