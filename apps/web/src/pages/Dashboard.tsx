@@ -6,7 +6,7 @@ import { CardPayoffForecast } from "@/components/card-payoff-forecast"
 import { LoansSummary } from "@/components/loans-summary"
 import { usePortfolio } from "@/hooks/usePortfolio"
 import { useMemo, useRef, useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query"
 import { CartaoIA } from "@/components/cartao-ia"
 import { GraficoAno } from "@/components/grafico-ano"
 import { DonutCategorias } from "@/components/donut-categorias"
@@ -75,7 +75,29 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const { data: annual = [], isLoading: annualCardsLoading, isError: annualCardsError } = useQuery<AnnualCard[]>({ queryKey: ["annual", userId, year], queryFn: () => api.get(`/finance/cards/annual?year=${year}`).then((r) => r.data) })
   const { data: savedAnnualSummary = [], isLoading: annualLoading, isError: annualError } = useQuery<LinhaDoAno[]>({ queryKey: ["annualSummary", userId, year], queryFn: () => api.get(`/finance/annual?year=${year}`).then((r) => r.data) })
 
-  const planning = useAnnualPlanning({ userId, ano: year, mesAtual: month, config: savedConfig, linhas: savedAnnualSummary, cartoes: annual,
+  const todayYear = now.getFullYear()
+  const todayMonth = now.getMonth() + 1
+  const future = year * 12 + month > todayYear * 12 + todayMonth
+  const bridgeYears = Array.from({ length: Math.max(0, year - todayYear) }, (_, index) => todayYear + index)
+  const bridgeSummaries = useQueries({ queries: bridgeYears.map(bridgeYear => ({
+    queryKey: ["annualSummary", userId, bridgeYear],
+    queryFn: () => api.get<LinhaDoAno[]>(`/finance/annual?year=${bridgeYear}`).then(r => r.data),
+  })) })
+  const bridgeCards = useQueries({ queries: bridgeYears.map(bridgeYear => ({
+    queryKey: ["annual", userId, bridgeYear],
+    queryFn: () => api.get<AnnualCard[]>(`/finance/cards/annual?year=${bridgeYear}`).then(r => r.data),
+  })) })
+  const bridgeQueries = [...bridgeSummaries, ...bridgeCards]
+  const bridgeLoading = bridgeQueries.some(query => query.isPending)
+  const bridgeError = bridgeQueries.some(query => query.isError)
+  const forecastStart = future ? {
+    year: todayYear, month: todayMonth,
+    priorYears: bridgeYears.map((bridgeYear, index) => ({
+      year: bridgeYear, linhas: bridgeSummaries[index].data ?? [], cartoes: bridgeCards[index].data ?? [],
+    })),
+  } : undefined
+
+  const planning = useAnnualPlanning({ userId, ano: year, mesAtual: month, config: savedConfig, linhas: savedAnnualSummary, cartoes: annual, forecastStart,
     fixedBills: bills.reduce((sum, bill) => sum + Number(bill.amount), 0),
     openFixedBills: bills.filter(bill => !bill.paid).reduce((sum, bill) => sum + Math.round(Number(bill.amount) * 100), 0) / 100 })
   const currentDraft = planning.valorAtual(month)
@@ -202,8 +224,8 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
     return [...porNome].map(([nome, valor]) => ({ nome, valor }))
   }, [byCategory, bills, expenses])
 
-  const isInitialLoading = cardsLoading || billsLoading || expensesLoading || configLoading || annualLoading || annualCardsLoading || chartLoading || goalsLoading || portfolioLoading
-  const hasCriticalError = annualError || annualCardsError || cardsError || billsError || expensesError || configError || chartError || goalsError || portfolioError
+  const isInitialLoading = bridgeLoading || cardsLoading || billsLoading || expensesLoading || configLoading || annualLoading || annualCardsLoading || chartLoading || goalsLoading || portfolioLoading
+  const hasCriticalError = bridgeError || annualError || annualCardsError || cardsError || billsError || expensesError || configError || chartError || goalsError || portfolioError
 
   return (
     <div className="space-y-6">
@@ -290,11 +312,15 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                     <div className="flex justify-between gap-2"><dt>Faturas dos cartões</dt><dd className="tabular-nums">{fmt(totalCards)}</dd></div>
                   </dl>}
                   {"breakdown" in item && <dl className="mt-2 space-y-1 text-[11px] leading-tight text-muted">
-                    <div className="flex justify-between gap-1"><dt>Saldo Atual</dt><dd className="shrink-0 tabular-nums">{config.balance == null ? "Não informado" : fmt(currentBalance)}</dd></div>
+                    <div className="flex justify-between gap-1">
+                      <dt>{future ? "Saldo previsto anterior" : "Saldo Atual"}</dt>
+                      <dd className="shrink-0 tabular-nums">{planning.previsao.months[0]?.openingBalance == null ? "Não informado" : fmt(planning.previsao.months[0].openingBalance)}</dd>
+                    </div>
+                    {future && <div className="flex justify-between gap-1"><dt>+ Receita estimada</dt><dd className="shrink-0 tabular-nums">{config.estimated_income == null ? "Não informada" : fmt(estimatedIncome)}</dd></div>}
                     <div className="flex justify-between gap-1"><dt>− Contas em aberto</dt><dd className="shrink-0 tabular-nums">{fmt(monthlyCashflow.openFixedBills)}</dd></div>
                     <div className="flex justify-between gap-1"><dt>− Faturas em aberto</dt><dd className="shrink-0 tabular-nums">{fmt(monthlyCashflow.openCardInvoices)}</dd></div>
                   </dl>}
-                  {"breakdown" in item && <p className={cn("mt-2 text-xs", item.tone)}>{leftover == null ? "Informe o Saldo Atual para calcular." : leftover < 0 ? "Previsão de fechar o mês no negativo." : leftover > 0 ? "Previsão de fechar o mês com saldo positivo." : "Previsão de fechar o mês sem sobra."}</p>}
+                  {"breakdown" in item && <p className={cn("mt-2 text-xs", item.tone)}>{leftover == null ? future ? "Confira o saldo do mês atual e os dados que faltam na previsão até dezembro." : "Informe o Saldo Atual para calcular." : leftover < 0 ? "Previsão de fechar o mês no negativo." : leftover > 0 ? "Previsão de fechar o mês com saldo positivo." : "Previsão de fechar o mês sem sobra."}</p>}
                 </CardContent>
               </Card>
             ))}
@@ -374,7 +400,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
             {[
               { label: "Receita estimada (R$)", key: "estimated_income", val: config?.estimated_income ?? "" },
               { label: "Saldo Atual (R$)", key: "balance", val: config?.balance ?? "" },
-            ].map((f) => (
+            ].filter(f => !future || f.key !== "balance").map((f) => (
               <div key={`${f.key}-${month}-${year}`}>
                 <Label htmlFor={`dash-${f.key}`} className="mb-1.5 block text-xs">{f.label}</Label>
                 <Input
@@ -388,7 +414,9 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
               </div>
             ))}
             <p className="text-xs leading-relaxed text-muted">
-              Informe o dinheiro disponível hoje, já considerando o que recebeu e pagou. A sobra deste mês desconta apenas contas e faturas em aberto; a receita estimada entra na previsão dos meses seguintes e se repete até dezembro. Atualize o Saldo Atual após movimentações e clique em Aplicar alterações para salvar. O app não tem conexão bancária.
+              {future
+                ? "Este mês usa o saldo previsto anterior e soma a receita estimada. Altere o Saldo Atual na configuração do mês atual."
+                : "Informe o dinheiro disponível hoje, já considerando o que recebeu e pagou. A sobra deste mês desconta apenas contas e faturas em aberto."} Ao alterar a receita, o valor se repete até dezembro do ano selecionado. Clique em Aplicar alterações para salvar.
             </p>
             <PlanningActions planning={planning} />
             </>}
@@ -608,9 +636,9 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {annualError || annualCardsError || configError || billsError ? (
+          {bridgeError || annualError || annualCardsError || configError || billsError ? (
             <p role="alert" className="text-sm text-muted">Não foi possível carregar os dados do planejamento. Recarregue a página para tentar novamente.</p>
-          ) : annualLoading || annualCardsLoading || configLoading || billsLoading ? (
+          ) : bridgeLoading || annualLoading || annualCardsLoading || configLoading || billsLoading ? (
             <LoadingState title="Carregando o planejamento do ano…" description="Reunindo os valores de cada mês para montar sua previsão." />
           ) : (
             <PlanejamentoAnual

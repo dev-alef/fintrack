@@ -6,6 +6,8 @@ import { forecastCash } from '@/lib/cash-forecast'
 
 type MonthDraft = { receita?: string; saldo?: string; cartoes?: Record<string, string> }
 type YearDraft = Record<number, MonthDraft>
+type ForecastYear = { year: number; linhas: LinhaDoAno[]; cartoes: CartaoDoAno[] }
+type ForecastStart = { year: number; month: number; priorYears: ForecastYear[] }
 type Config = { estimated_income: string | null; balance: string | null }
 type MonthPayload = { month: number; estimated_income?: number | null; balance?: number | null; cards?: { cardId: string; amount: number }[] }
 const monthName = (month: number) => new Date(2031, month - 1).toLocaleDateString('pt-BR', { month: 'long' })
@@ -33,8 +35,8 @@ function toPayload(draft: YearDraft): MonthPayload[] {
 }
 
 /** One draft for the monthly fields and annual table, retained separately for each year. */
-export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, cartoes, fixedBills, openFixedBills }: {
-  userId: string; ano: number; mesAtual: number; config?: Config | null; linhas: LinhaDoAno[]; cartoes: CartaoDoAno[]; fixedBills: number; openFixedBills: number
+export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, cartoes, fixedBills, openFixedBills, forecastStart }: {
+  userId: string; ano: number; mesAtual: number; config?: Config | null; linhas: LinhaDoAno[]; cartoes: CartaoDoAno[]; fixedBills: number; openFixedBills: number; forecastStart?: ForecastStart
 }) {
   const qc = useQueryClient()
   const [drafts, setDrafts] = useState<Record<number, YearDraft>>({})
@@ -209,17 +211,44 @@ export function useAnnualPlanning({ userId, ano, mesAtual, config, linhas, carto
     onSettled: releaseWrite,
   })
 
-  const base = valorAtual(mesAtual).saldo
-  // The same draft-aware projection feeds the annual table and December card.
-  const previsao = forecastCash(base === '' ? null : Number(base), mesAtual, Array.from({ length: 12 }, (_, i) => {
-    const month = i + 1, value = valorAtual(month), row = linhas.find(line => line.month === month)
-    const openCards = cartoes.filter(card => !card.monthly_breakdown?.find(row => row.month === month)?.paid)
-    return {
-      month, income: value.receita === '' ? null : Number(value.receita),
-      fixedBills: month === mesAtual ? openFixedBills : row?.open_fixed_bills == null ? null : Number(row.open_fixed_bills),
-      invoices: openCards.reduce((sum, card) => sum + Math.round(Number(value.cartoes[card.id]) * 100), 0) / 100,
-    }
-  }))
+  const start = forecastStart ?? { year: ano, month: mesAtual, priorYears: [] }
+  const years = [...start.priorYears, { year: ano, linhas, cartoes }]
+  const startRow = years[0]?.linhas.find(row => row.month === start.month)
+  const base = start.year === ano && start.month === mesAtual
+    ? valorAtual(mesAtual).saldo
+    : drafts[start.year]?.[start.month]?.saldo ?? inputValue(startRow?.balance)
+  let carry = base === '' ? null : Number(base)
+  const missing: { year: number; month: number; field: string }[] = []
+  let visibleMonths: ReturnType<typeof forecastCash>['months'] = []
+
+  for (const { year, linhas: summary, cartoes: cards } of years) {
+    const inputs = Array.from({ length: 12 }, (_, i) => {
+      const month = i + 1
+      const savedRow = summary.find(row => row.month === month)
+      const monthDraft = drafts[year]?.[month]
+      const income = year === ano ? valorAtual(month).receita : monthDraft?.receita ?? inputValue(savedRow?.estimated_income)
+      const invoices = cards.reduce((sum, card) => {
+        const saved = card.monthly_breakdown?.find(row => row.month === month)
+        if (saved?.paid) return sum
+        const amount = monthDraft?.cartoes?.[card.id] ?? saved?.amount ?? 0
+        return sum + Math.round(Number(amount) * 100)
+      }, 0) / 100
+      return {
+        month, income: income === '' ? null : Number(income),
+        fixedBills: year === ano && month === mesAtual ? openFixedBills
+          : savedRow?.open_fixed_bills == null ? null : Number(savedRow.open_fixed_bills),
+        invoices,
+      }
+    })
+    const forecast = forecastCash(carry, year === start.year ? start.month : 1, inputs, { includeStartIncome: year > start.year })
+    carry = forecast.balance
+    missing.push(...forecast.months.flatMap(row => row.missing.map(field => ({ year, month: row.month, field }))))
+    if (year === ano) visibleMonths = forecast.months.filter(row => row.month >= mesAtual)
+  }
+  const previsao = {
+    currentBalance: base === '' ? null : Number(base),
+    start, missing, months: visibleMonths, balance: carry,
+  }
 
   return {
     valorAtual, editaReceita, editaSaldo, editaCartao, repetirParaBaixo, removeCard, previsao, confirmaFatura,
