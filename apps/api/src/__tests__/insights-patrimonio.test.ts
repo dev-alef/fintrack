@@ -44,7 +44,7 @@ it('informa dados ausentes à IA sem inventar saldo zero ou fatura inexistente',
   expect(generateContent.mock.calls[0][0]).toContain('Planejamento incompleto. Faltam: Saldo Atual')
   state.balance='500.00';state.invoices=[]
   result=await generateInsights('alice')
-  expect(result.summary.balance).toBeNull()
-  expect(result.summary.missing).toEqual(['Fatura de Cartão','Fatura de Fatura paga'])
+  expect(result.summary.balance).toBe(400)
+  expect(result.summary.missing).toEqual([])
   expect(generateContent.mock.calls[1][0]).toContain('sem assumir zero nem afirmar um saldo previsto')
 })

@@ -30,7 +30,7 @@ function BalanceProjection({ projection: p }: { projection: Projection }) {
     {p.status === 'past_due' ? <p className="text-sm text-warning">Regularize as faturas de meses anteriores antes de calcular o saldo: confirme os pagamentos ou ajuste o planejamento para o mês em que vai pagá-las.</p>
       : p.status === 'out_of_range' ? <p className="text-sm text-warning">Revise as faturas: há valores fora dos anos aceitos pelo planejamento (até 2100).</p>
       : p.status === 'incomplete' ? <>
-        <p className="text-sm text-warning">Planejamento incompleto. Informe o Saldo Atual e preencha os valores das faturas que faltam no planejamento.</p>
+        <p className="text-sm text-warning">Planejamento incompleto. Confira o Saldo Atual e os dados do planejamento.</p>
         {p.missingBalance && <p className="text-sm text-muted">Falta informar o Saldo Atual no Dashboard.</p>}
         {p.missingMonths.length > 0 && <details className="text-sm text-muted">
           <summary className="cursor-pointer font-medium">Ver {p.missingMonths.length} {p.missingMonths.length === 1 ? 'mês com dados faltantes' : 'meses com dados faltantes'}</summary>

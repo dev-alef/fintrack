@@ -3,9 +3,10 @@ import { ArrowDownToLine } from "lucide-react"
 import api from "../services/api"
 import { PlanningActions } from "@/components/planning-actions"
 import type { AnnualPlanning } from "@/hooks/useAnnualPlanning"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
+const separator = "border-l border-border"
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
 
 export type CartaoDoAno = {
@@ -107,31 +108,33 @@ export function PlanejamentoAnual({
           use <ArrowDownToLine className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" /> para repetir também as faturas preenchidas.
         </p>
         <p className="basis-full text-xs text-muted">
-          “Resultado do orçamento” é receita menos todas as contas fixas e faturas daquele mês. O “Saldo acumulado previsto” parte do Saldo Atual e desconta somente os valores em aberto; a receita entra apenas nos meses seguintes. Campos necessários vazios deixam a projeção incompleta. Confira a prévia e clique em Aplicar alterações para salvar.
+          “Resultado do orçamento” é receita menos todas as contas fixas e faturas daquele mês. O “Saldo acumulado previsto” parte do Saldo Atual e desconta somente os valores em aberto; a receita entra apenas nos meses seguintes. Faturas vazias valem R$ 0,00. Preencha o saldo e as receitas futuras para completar a previsão. Confira a prévia e clique em Aplicar alterações para salvar.
         </p>
 
         <PlanningActions planning={planning} />
       </div>
 
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-left">Mês</TableHead>
-              <TableHead className="text-right">Receita estimada</TableHead>
-              {cartoes.map((c) => (
-                <TableHead key={c.id} className="text-right" style={{ color: c.color }}>
-                  {c.name}
+      <div className="overflow-hidden rounded-xl border border-border">
+        <Table className="[&_td]:px-3 [&_th]:px-3" aria-label={`Planejamento do ano de ${ano}`}>
+          <TableHeader className="bg-surface-2">
+            <TableRow className="whitespace-nowrap text-xs">
+              <TableHead scope="col" rowSpan={2} className="sticky left-0 z-10 bg-surface-2">Mês</TableHead>
+              <TableHead scope="col" rowSpan={2} className={cn(separator, "text-right")}>Receita estimada</TableHead>
+              {cartoes.length > 0 && <TableHead scope="colgroup" colSpan={cartoes.length} className={cn(separator, "h-9 text-center")}>Faturas por cartão</TableHead>}
+              <TableHead scope="colgroup" colSpan={2} className={cn(separator, "h-9 text-center")}>Despesas</TableHead>
+              <TableHead scope="colgroup" colSpan={2} className={cn(separator, "h-9 text-center")}>Resultados</TableHead>
+              <TableHead scope="col" rowSpan={2} className={separator}>Repetir</TableHead>
+            </TableRow>
+            <TableRow className="whitespace-nowrap">
+              {cartoes.map(card => (
+                <TableHead scope="col" key={card.id} className={cn(separator, "h-10 text-right text-text")}>
+                  <span className="inline-block h-2 w-2 rounded-full align-middle" style={{ backgroundColor: card.color }} aria-hidden="true" /> {card.name}
                 </TableHead>
               ))}
-              <TableHead className="text-right">Contas fixas</TableHead>
-              {/* Gastos = contas fixas + todas as faturas. Estava na tabela
-                  antiga e faz falta: sem ela, para saber o que sai no mes e
-                  preciso somar de cabeca as colunas de cartao mais as fixas. */}
-              <TableHead className="text-right">Gastos</TableHead>
-              <TableHead className="text-right">Resultado do orçamento</TableHead>
-              <TableHead className="text-right">Saldo acumulado previsto</TableHead>
-              <TableHead />
+              <TableHead scope="col" className={cn(separator, "h-10 text-right")}>Contas fixas</TableHead>
+              <TableHead scope="col" className={cn(separator, "h-10 text-right")}>Gastos</TableHead>
+              <TableHead scope="col" className={cn(separator, "h-10 whitespace-normal text-right")}>Resultado do orçamento</TableHead>
+              <TableHead scope="col" className={cn(separator, "h-10 whitespace-normal text-right")}>Saldo acumulado previsto</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -150,13 +153,13 @@ export function PlanejamentoAnual({
               return (
                 <TableRow
                   key={nome}
-                  className={cn(ehAtual && "bg-primary/10", editado && "bg-warning/5")}
+                  className={cn("odd:bg-surface-2/35 [&>td]:py-2", ehAtual && "bg-primary/10 odd:bg-primary/10", editado && "bg-warning/5 odd:bg-warning/5")}
                 >
-                  <TableCell className={cn(ehAtual ? "font-bold text-primary" : "text-text")}>
+                  <th scope="row" className={cn("sticky left-0 z-10 bg-surface px-4 py-2 text-left font-medium", ehAtual ? "font-bold text-primary" : "text-text")}>
                     {nome}
-                  </TableCell>
+                  </th>
 
-                  <TableCell className="text-right">
+                  <TableCell className="border-l border-border text-right">
                     <input
                       type="number"
                       step="0.01"
@@ -166,7 +169,7 @@ export function PlanejamentoAnual({
                       onChange={(e) => editaReceita(mes, e.target.value)}
                       placeholder="—"
                       aria-label={`Receita estimada de ${nome}`}
-                      className="w-28 rounded-md border border-border bg-field px-2 py-1 text-right text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+                      className="w-24 rounded-md border border-border bg-field px-2 py-1 text-right text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                   </TableCell>
 
@@ -176,18 +179,19 @@ export function PlanejamentoAnual({
                     const temValor = Number(v.cartoes[c.id] || 0) > 0
                     const valorSalvo = persisted != null && Number(persisted.amount) === Number(v.cartoes[c.id])
                     return (
-                      <TableCell key={c.id} className="text-right">
+                      <TableCell key={c.id} className="border-l border-border text-right">
                         <div className="flex items-center justify-end gap-2">
                           <input
                             type="number"
                             step="0.01"
                             min="0"
                             inputMode="decimal"
-                            value={v.cartoes[c.id] ?? ""}
+                            value={v.cartoes[c.id] ?? "0"}
                             onChange={(e) => editaCartao(mes, c.id, e.target.value)}
-                            placeholder="—"
+                            onBlur={e => { if (!e.target.value) editaCartao(mes, c.id, "0") }}
+                            placeholder="0"
                             aria-label={`Fatura ${c.name} de ${nome}`}
-                            className="w-24 rounded-md border border-border bg-field px-2 py-1 text-right text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-20 rounded-md border border-border bg-field px-2 py-1 text-right text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                           />
                           {/* Só aparece com fatura lançada: marcar "pago" numa
                               fatura vazia não quer dizer nada.
@@ -217,24 +221,24 @@ export function PlanejamentoAnual({
                     )
                   })}
 
-                  <TableCell className="text-right text-muted tabular-nums">
+                  <TableCell className="border-l border-border text-right text-muted tabular-nums">
                     {v.receita ? formata(fixasPorMes) : "—"}
                   </TableCell>
 
-                  <TableCell className="text-right text-expense tabular-nums">
+                  <TableCell className="border-l border-border text-right text-expense tabular-nums">
                     {v.receita ? formata(cart + fixasPorMes) : "—"}
                   </TableCell>
 
                   <TableCell
-                    className={cn("text-right tabular-nums", sobra >= 0 ? "text-income" : "text-expense")}
+                    className={cn("border-l border-border text-right tabular-nums", sobra >= 0 ? "text-income" : "text-expense")}
                   >
                     {v.receita ? formata(sobra) : "—"}
                   </TableCell>
 
-                  <TableCell className="text-right tabular-nums" style={{color:(acumulado.months.find(m=>m.month===mes)?.balance ?? 0)<0?"var(--expense)":"var(--income)"}}>
+                  <TableCell className="border-l border-border text-right tabular-nums" style={{color:(acumulado.months.find(m=>m.month===mes)?.balance ?? 0)<0?"var(--expense)":"var(--income)"}}>
                     {mes < mesAtual ? "—" : acumulado.months.find(m=>m.month===mes)?.balance == null ? "Incompleto" : formata(acumulado.months.find(m=>m.month===mes)!.balance!)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="border-l border-border text-right">
                     {mes < 12 && (
                       <button
                         type="button"
@@ -251,22 +255,24 @@ export function PlanejamentoAnual({
               )
             })}
 
-            <TableRow className="border-t-2 border-border font-bold">
-              <TableCell className="text-text">Sobra no ano</TableCell>
-              <TableCell className="text-right text-income tabular-nums">{formata(totalReceita)}</TableCell>
+          </TableBody>
+          <TableFooter>
+            <TableRow className="font-bold whitespace-nowrap">
+              <th scope="row" className="sticky left-0 z-10 bg-surface-2 px-4 text-left text-text">Total planejado</th>
+              <TableCell className="border-l border-border text-right text-income tabular-nums">{formata(totalReceita)}</TableCell>
               {cartoes.map((c) => (
-                <TableCell key={c.id} className="text-right tabular-nums" style={{ color: c.color }}>
+                <TableCell key={c.id} className="border-l border-border text-right tabular-nums" style={{ color: c.color }}>
                   {formata(MESES.reduce((s, _, i) => {
                     const v = valorAtual(i + 1)
                     return v.receita === "" ? s : s + Number(v.cartoes[c.id] || 0)
                   }, 0))}
                 </TableCell>
               ))}
-              <TableCell className="text-right text-muted tabular-nums">{formata(totalFixas)}</TableCell>
-              <TableCell className="text-right text-expense tabular-nums">{formata(totalGastos)}</TableCell>
+              <TableCell className="border-l border-border text-right text-muted tabular-nums">{formata(totalFixas)}</TableCell>
+              <TableCell className="border-l border-border text-right text-expense tabular-nums">{formata(totalGastos)}</TableCell>
               <TableCell
                 className={cn(
-                  "text-right tabular-nums",
+                  "border-l border-border text-right tabular-nums",
                   totalReceita - totalGastos >= 0 ? "text-income" : "text-expense",
                 )}
               >
@@ -275,7 +281,7 @@ export function PlanejamentoAnual({
               <TableCell />
               <TableCell />
             </TableRow>
-          </TableBody>
+          </TableFooter>
         </Table>
       </div>
       <PlanningActions planning={planning} />

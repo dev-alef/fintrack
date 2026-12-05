@@ -122,10 +122,10 @@ describe('Saldo de dezembro e meses seguintes', () => {
     } finally {vi.useRealTimers()}
   })
 
-  it('não apresenta sobra monetária quando uma fatura em aberto não tem valor conhecido', () => {
+  it('considera fatura não lançada como zero e ainda exige o saldo atual', () => {
     const client=fixture(),month=new Date().getMonth()+1,year=new Date().getFullYear()
     client.setQueryData(['annual','alice',year],[{id:'card',name:'Cartão',color:'#000',monthly_breakdown:[]}])
-    expect(cardValue(render(client),'Sobra prevista no mês')).toBe('Planejamento incompleto')
+    expect(cardValue(render(client),'Sobra prevista no mês')).toBe(fmt(0))
     client.setQueryData(['annual','alice',year],[])
     client.setQueryData(['config','alice',month,year],{estimated_income:'1000.00',balance:null})
     expect(cardValue(render(client),'Sobra prevista no mês')).toBe('Planejamento incompleto')
@@ -154,4 +154,32 @@ it('não apresenta projeção monetária quando as faturas anuais falham ou carr
   client.removeQueries({queryKey:['annual','alice',year]})
   expect(render(client)).not.toContain('Saldo previsto em dezembro')
   expect(render(client)).not.toContain('Saldo acumulado previsto')
+})
+
+it('agrupa os totais e mostra os cinco meses anteriores, inclusive na virada do ano', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2031, 1, 15))
+  try {
+    const client = fixture()
+    const row = (month: number, income: number) => ({ month, estimated_income: String(income), total_fixed_bills: '100.00' })
+    client.setQueryData(['annualSummary', 'alice', 2031], [row(1, 1000)])
+    client.setQueryData(['annualSummary', 'alice', 2030], [row(12, 1001), row(11, 1002), row(10, 1003), row(9, 1004)])
+    const html = render(client)
+    expect(cardValue(html, 'Contas e faturas')).toBe(fmt(300))
+    expect(html).toContain('<dt>Contas fixas</dt>')
+    expect(html).toContain('<dt>Faturas dos cartões</dt>')
+    expect(html).not.toContain('>Mês anterior<')
+    for (const label of ['Janeiro de 2031', 'Dezembro de 2030', 'Novembro de 2030', 'Outubro de 2030', 'Setembro de 2030']) {
+      expect(html).toContain(`<dt>${label}</dt>`)
+    }
+    expect(html).toContain(fmt(1004))
+    expect(html).toContain('Sobra prevista até dezembro')
+    expect(html).not.toContain('Sobra prevista para os próximos 3 meses')
+    expect(html.match(/Saldo previsto em dezembro de 2031/g)).toHaveLength(1)
+    expect(html).toContain('fevereiro de 2031')
+    expect(html).toContain('novembro de 2031')
+    expect(html).not.toContain('janeiro de 2032')
+  } finally {
+    vi.useRealTimers()
+  }
 })

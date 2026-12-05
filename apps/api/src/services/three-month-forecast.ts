@@ -26,10 +26,6 @@ export function projectThreeMonths(data: ForecastSnapshot, start: Period) {
     const fields: string[] = []
     if (offset === 0 && base == null) fields.push('Saldo Atual')
     if (offset > 0 && config?.estimated_income == null) fields.push('Receita estimada')
-    for (const card of data.cards) {
-      if (card.created_year != null && card.created_month != null && key({ year: card.created_year, month: card.created_month }) > key(p)) continue
-      if (!expenses.some(e => e.card_id === card.id)) fields.push(`Fatura de ${card.name}`)
-    }
     if (fields.length) { missing.push({ ...p, fields }); balance = null }
     const invoices = expenses.filter(e => !e.paid).reduce((s, e) => s + cents(e.amount), 0n)
     const fixed = data.fixed_bills.filter(b => !paidBills.has(`${key(p)}:${b.id}`)).reduce((s, b) => s + cents(b.amount), 0n)
