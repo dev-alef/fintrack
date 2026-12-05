@@ -106,7 +106,7 @@ As capturas usam **dados fictícios em ambiente local isolado**. Nenhum dado fin
 
 | Indicador | Cálculo |
 |---|---|
-| Sobra prevista no mês | Saldo Atual − contas fixas em aberto − faturas em aberto do mês selecionado |
+| Sobra prevista no mês | No mês atual, Saldo Atual − contas e faturas em aberto. Nos meses futuros, saldo previsto anterior + receita estimada − contas e faturas em aberto |
 | Saldo acumulado previsto | Sobra do mês selecionado + receitas estimadas dos meses seguintes − compromissos em aberto desses meses |
 | Saldo previsto em dezembro | Acumulado até dezembro; investimentos e metas ficam fora |
 | Patrimônio total atual | Saldo Atual + valor atual dos investimentos + valores guardados em metas |
@@ -200,7 +200,7 @@ Após cada login, a introdução animada dá as boas-vindas. Contas novas seguem
 
 A migration `0008_onboarding` adiciona rascunhos e comprovantes de confirmação. A confirmação valida novamente os cadastros e grava tudo em uma transação; repetir o mesmo pedido não duplica registros. Mudanças concorrentes exigem nova revisão. Para coordenar com os cadastros já existentes, a confirmação usa breves locks de tabelas com timeout de 3 segundos; em caso de disputa, a operação pode precisar ser repetida. O caixa profissional continua separado, sem emissão de cobranças ou recebimentos automáticos.
 
-A previsão do Dashboard mostra o mês selecionado e os seguintes até dezembro, com destaque para o saldo de dezembro. Primeiro desconta do Saldo Atual as contas fixas ativas e faturas em aberto do mês base, sem somar a receita estimada desse mês. Nos meses seguintes, acrescenta a receita estimada e desconta os compromissos ainda em aberto, levando o resultado ao seguinte. Saldos manuais futuros não são somados. A ausência do saldo inicial ou de receitas futuras bloqueia os resultados afetados. O mês base não exige receita estimada. A previsão depende do saldo atualizado manualmente e dos status de pagamento informados.
+A previsão do Dashboard mostra o mês selecionado e os seguintes até dezembro, com destaque para o saldo de dezembro. Ao consultar um mês futuro, o Dashboard parte do Saldo Atual do mês de calendário e carrega o resultado por todos os meses intermediários, inclusive na virada de ano. No mês base, desconta as contas fixas ativas e as faturas em aberto sem somar a receita estimada. Nos meses seguintes, acrescenta a receita estimada e desconta os compromissos ainda em aberto, levando o resultado ao seguinte. Saldos manuais futuros não são somados. A ausência do saldo inicial ou de receitas futuras bloqueia os resultados afetados. O mês base não exige receita estimada. A previsão depende do saldo atualizado manualmente e dos status de pagamento informados.
 
 ## 🧪 Testes
 

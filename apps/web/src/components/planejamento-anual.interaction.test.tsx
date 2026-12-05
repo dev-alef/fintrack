@@ -23,14 +23,14 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-async function mount() {
+async function mount(forecastStart?: Parameters<typeof useAnnualPlanning>[0]['forecastStart'], selectedMonth = 10) {
   client.setQueryData(['annualSummary', 'alice', 2031], Array.from({ length: 12 }, (_, i) => ({ month: i + 1, estimated_income: '1000', total_fixed_bills: '100', open_fixed_bills:'100', total_card_expenses: '200' })))
   client.setQueryData(['annual', 'alice', 2031], [{ id: 'card', name: 'Teste', color: '#000', monthly_breakdown: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, amount: '200' })) }])
   function TestPlanning() {
     const { data: linhas = [] } = useQuery<LinhaDoAno[]>({ queryKey: ['annualSummary', 'alice', 2031], queryFn: async () => client.getQueryData(['annualSummary', 'alice', 2031])!, staleTime: Infinity })
     const { data: cartoes = [] } = useQuery<CartaoDoAno[]>({ queryKey: ['annual', 'alice', 2031], queryFn: async () => client.getQueryData(['annual', 'alice', 2031])!, staleTime: Infinity })
-    const planning = useAnnualPlanning({ userId: 'alice', ano: 2031, mesAtual: 10, config: { balance: '500', estimated_income: linhas.find(row => row.month === 10)?.estimated_income ?? null }, linhas, cartoes, fixedBills: 100, openFixedBills: 100 })
-    return <><button onClick={() => planning.removeCard('card')}>Confirmar exclusão do cartão</button><button onClick={() => planning.confirmaFatura(2031,10,'card',300,planning.faturaEmRascunho(10,'card'))}>Confirmar edição mensal</button><button onClick={() => planning.salvarFatura(10,'card',planning.valorAtual(10).cartoes.card)}>Salvar fatura mensal</button><PlanejamentoAnual ano={2031} mesAtual={10} linhas={linhas} cartoes={cartoes} planning={planning} formata={value => String(value)} /></>
+    const planning = useAnnualPlanning({ userId: 'alice', ano: 2031, mesAtual: selectedMonth, forecastStart, config: { balance: '500', estimated_income: linhas.find(row => row.month === selectedMonth)?.estimated_income ?? null }, linhas, cartoes, fixedBills: 100, openFixedBills: 100 })
+    return <><button onClick={() => planning.removeCard('card')}>Confirmar exclusão do cartão</button><button onClick={() => planning.confirmaFatura(2031,10,'card',300,planning.faturaEmRascunho(10,'card'))}>Confirmar edição mensal</button><button onClick={() => planning.salvarFatura(10,'card',planning.valorAtual(10).cartoes.card)}>Salvar fatura mensal</button><PlanejamentoAnual ano={2031} mesAtual={selectedMonth} linhas={linhas} cartoes={cartoes} planning={planning} formata={value => String(value)} /></>
   }
   await act(async () => root.render(
     <QueryClientProvider client={client}>
@@ -250,4 +250,35 @@ it('limpa o erro da fatura após recuperar o salvamento pelo lote',async()=>{
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
   expect(container.textContent).toContain('Alterações salvas')
   expect(container.textContent).not.toContain('Não foi possível salvar a fatura')
+})
+
+it('carrega a sobra de dezembro e soma a receita de janeiro ao selecionar o ano seguinte', async () => {
+  await mount({
+    year: 2030, month: 12,
+    priorYears: [{
+      year: 2030,
+      linhas: [{ month: 12, balance: '5231', estimated_income: '3390', total_fixed_bills: '2273.80', open_fixed_bills: '2273.80', total_card_expenses: '1901' }],
+      cartoes: [{ id: 'card', name: 'Teste', color: '#000', monthly_breakdown: [{ month: 12, amount: '1901' }] }],
+    }],
+  }, 1)
+  const balance = (month: string) => field(`Receita estimada de ${month}`).closest('tr')!.cells[6].textContent
+  expect(balance('Jan')).toBe('1756.2')
+  expect(balance('Fev')).toBe('2456.2')
+  expect(balance('Dez')).toBe('9456.2')
+  await change('Receita estimada de Jan', '2000')
+  expect(balance('Jan')).toBe('2756.2')
+  expect(balance('Fev')).toBe('4456.2')
+})
+
+it('continua acumulando os meses intermediários ao selecionar um mês futuro no mesmo ano', async () => {
+  await mount({ year: 2031, month: 10, priorYears: [] }, 12)
+  await act(async () => {
+    client.setQueryData<LinhaDoAno[]>(['annualSummary', 'alice', 2031], rows =>
+      rows?.map(row => row.month === 10 ? { ...row, balance: '500' } : row))
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  const balance = () => field('Receita estimada de Dez').closest('tr')!.cells[6].textContent
+  expect(balance()).toBe('1600')
+  await change('Receita estimada de Nov', '')
+  expect(balance()).toBe('Incompleto')
 })

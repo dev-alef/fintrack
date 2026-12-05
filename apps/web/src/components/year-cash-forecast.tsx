@@ -1,22 +1,22 @@
-import type { CashForecast } from '@/lib/cash-forecast'
+import type { AnnualPlanning } from '@/hooks/useAnnualPlanning'
 import { cn } from '@/lib/utils'
 
 const monthName = (month: number) =>
   new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' }).format(Date.UTC(2000, month - 1, 1))
 
-export function YearCashForecast({ forecast, year, formata }: { forecast: CashForecast; year: number; formata: (value: number) => string }) {
+export function YearCashForecast({ forecast, year, formata }: { forecast: AnnualPlanning['previsao']; year: number; formata: (value: number) => string }) {
   const december = forecast.months.find(month => month.month === 12)
   if (!december) return null
 
-  const missing = forecast.months.flatMap(month => month.missing.map(field => `${monthName(month.month)}: ${field}`))
-  if (forecast.currentBalance == null) missing.unshift('Saldo Atual')
+  const missing = forecast.missing.map(({ month, year, field }) => `${monthName(month)} de ${year}: ${field}`)
+  if (forecast.currentBalance == null) missing.unshift(`Saldo Atual de ${monthName(forecast.start.month)} de ${forecast.start.year}`)
   const balanceText = (value: number | null) => value == null ? 'Planejamento incompleto' : formata(value)
   const balanceTone = (value: number | null) => value == null ? 'text-muted' : value < 0 ? 'text-expense' : 'text-income'
 
   return (
     <section aria-labelledby="year-cash-title">
       <h3 id="year-cash-title" className="font-semibold text-text">Sobra prevista até dezembro</h3>
-      <p className="mt-1 text-sm text-muted">Saldo Atual menos contas e faturas em aberto. A receita estimada entra a partir do mês seguinte ao selecionado.</p>
+      <p className="mt-1 text-sm text-muted">A previsão parte do Saldo Atual e desconta contas e faturas em aberto. Nos meses futuros, soma a receita estimada ao saldo previsto anterior.</p>
 
       <div className="my-4 rounded-xl border border-primary/40 bg-surface p-4 sm:p-5">
         <p className="text-sm font-semibold text-text">Saldo previsto em dezembro de {year}</p>
@@ -40,7 +40,7 @@ export function YearCashForecast({ forecast, year, formata }: { forecast: CashFo
         <summary className="cursor-pointer">Ver cálculo por mês</summary>
         <dl className="mt-2 space-y-2">
           <div>
-            <dt>Saldo Atual</dt>
+            <dt>Saldo Atual de {monthName(forecast.start.month)} de {forecast.start.year}</dt>
             <dd>{forecast.currentBalance == null ? 'Não informado' : formata(forecast.currentBalance)}</dd>
           </div>
           {forecast.months.map(month => (
