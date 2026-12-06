@@ -11,6 +11,7 @@ import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query"
 import { CartaoIA } from "@/components/cartao-ia"
 import { GraficoAno } from "@/components/grafico-ano"
+import { DashboardAiChat } from "@/components/dashboard-ai-chat"
 import { DonutCategorias } from "@/components/donut-categorias"
 import { Settings, CreditCard, Receipt, Calendar, Wallet, TrendingUp, AlertCircle, Pencil, Trash2 } from "lucide-react"
 import api from "../services/api"
@@ -80,6 +81,12 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const todayYear = now.getFullYear()
   const todayMonth = now.getMonth() + 1
   const future = year * 12 + month > todayYear * 12 + todayMonth
+  const selectedToday = year === todayYear && month === todayMonth
+  const todayConfig = useQuery<Config>({
+    queryKey: ["config", userId, todayMonth, todayYear],
+    queryFn: () => api.get(`/finance/config?month=${todayMonth}&year=${todayYear}`).then(r => r.data),
+    enabled: !selectedToday,
+  })
   const bridgeYears = Array.from({ length: Math.max(0, year - todayYear) }, (_, index) => todayYear + index)
   const bridgeSummaries = useQueries({ queries: bridgeYears.map(bridgeYear => ({
     queryKey: ["annualSummary", userId, bridgeYear],
@@ -112,15 +119,46 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       total_card_expenses: String(annual.reduce((sum, card) => sum + Number(draft.cartoes[card.id] || 0), 0)) }
   })
 
-  const historyPeriods = Array.from({ length: 5 }, (_, i) => {
-    const date = new Date(year, month - 2 - i, 1)
+  const nextPeriods = Array.from({ length: 5 }, (_, i) => {
+    const date = new Date(year, month + i, 1)
     return { month: date.getMonth() + 1, year: date.getFullYear() }
   })
-  const previousYearHistory = useQuery<LinhaDoAno[]>({
-    queryKey: ["annualSummary", userId, year - 1],
-    queryFn: () => api.get(`/finance/annual?year=${year - 1}`).then(r => r.data),
-    enabled: month <= 5,
+  const nextYearSummary = useQuery<LinhaDoAno[]>({
+    queryKey: ["annualSummary", userId, year + 1],
+    queryFn: () => api.get(`/finance/annual?year=${year + 1}`).then(r => r.data),
+    enabled: nextPeriods.some(period => period.year > year),
   })
+  const upcomingMonths = nextPeriods.map(period => {
+    const nextYear = period.year > year
+    const rows = nextYear ? nextYearSummary.data : annualSummary
+    const row = rows?.find(row => row.month === period.month)
+    const expensesCents = row?.total_fixed_bills != null && row.total_card_expenses != null
+      ? Math.round(Number(row.total_fixed_bills) * 100) + Math.round(Number(row.total_card_expenses) * 100)
+      : null
+    return {
+      ...period,
+      income: row?.estimated_income ?? null,
+      expensesCents,
+      loading: nextYear && nextYearSummary.isPending,
+      unavailable: nextYear && nextYearSummary.isError,
+    }
+  })
+  const upcomingTotal = upcomingMonths.every(period => period.expensesCents != null && !period.unavailable)
+    ? upcomingMonths.reduce((sum, period) => sum + (period.expensesCents ?? 0), 0) / 100
+    : null
+  const availableBalance = selectedToday ? config.balance : todayConfig.data?.balance
+  const upcomingIncome = upcomingMonths.every(period => period.income != null && !period.unavailable)
+    ? upcomingMonths.reduce((sum, period) => sum + Math.round(Number(period.income) * 100), 0)
+    : null
+  const incomeWithBalance = availableBalance == null || upcomingIncome == null
+    ? null
+    : (Math.round(Number(availableBalance) * 100) + upcomingIncome) / 100
+  const incomeTotalStatus = (!selectedToday && todayConfig.isError) || upcomingMonths.some(period => period.unavailable)
+    ? "Indisponível"
+    : (!selectedToday && todayConfig.isPending) || upcomingMonths.some(period => period.loading)
+      ? "Carregando…"
+      : availableBalance == null ? "Saldo não informado"
+        : incomeWithBalance == null ? "Receitas incompletas" : fmt(incomeWithBalance)
   const { data: goals = [], isLoading: goalsLoading, isError: goalsError } = useQuery<Goal[]>({ queryKey: ["goals", userId], queryFn: () => api.get("/goals").then((r) => r.data) })
 
   const { data: portfolio = [], isLoading: portfolioLoading, isError: portfolioError } = usePortfolio(userId)
@@ -265,6 +303,8 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
         </div>
       </div>
 
+      <DashboardAiChat />
+
       {hasCriticalError && (
         <Card className="border-danger/30 bg-danger/10">
           <CardContent className="flex items-center gap-3 p-4 text-sm text-danger">
@@ -296,24 +336,35 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                 <CardContent className="p-4">
                   <p className="mb-1 text-xs text-muted">{item.label}</p>
                   <p className={cn("text-base font-bold", item.tone)}>{item.value == null ? item.detail === "income" ? "Não informada" : "Planejamento incompleto" : fmt(item.value)}</p>
-                  {item.detail === "income" && <div className="mt-3 border-t border-border pt-2 text-xs text-muted">
-                    <p className="mb-1.5 font-medium">Cinco meses anteriores</p>
-                    <dl className="space-y-1">
-                      {historyPeriods.map(period => {
-                        const previousYear = period.year !== year
-                        const rows = previousYear ? previousYearHistory.data : savedAnnualSummary
-                        const income = rows?.find(row => row.month === period.month)?.estimated_income
-                        return <div key={`${period.year}-${period.month}`} className="flex justify-between gap-2">
-                          <dt>{MESES[period.month - 1]} de {period.year}</dt>
-                          <dd className="shrink-0 tabular-nums">{previousYear && previousYearHistory.isPending ? "Carregando…" : previousYear && previousYearHistory.isError ? "Indisponível" : income == null ? "Não informada" : fmt(income)}</dd>
-                        </div>
-                      })}
-                    </dl>
-                  </div>}
                   {item.detail === "expenses" && <dl className="mt-3 space-y-1 border-t border-border pt-2 text-xs text-muted">
                     <div className="flex justify-between gap-2"><dt>Contas fixas</dt><dd className="tabular-nums">{fmt(totalBills)}</dd></div>
                     <div className="flex justify-between gap-2"><dt>Faturas dos cartões</dt><dd className="tabular-nums">{fmt(totalCards)}</dd></div>
                   </dl>}
+                  {item.detail && <div className="mt-3 border-t border-border pt-2 text-xs text-muted">
+                    <p className="mb-1.5 font-medium">Próximos cinco meses</p>
+                    <dl className="space-y-1">
+                      {upcomingMonths.map(period => {
+                        const value = item.detail === "income"
+                          ? period.income == null ? "Não informada" : fmt(period.income)
+                          : period.expensesCents == null ? "Indisponível" : fmt(period.expensesCents / 100)
+                        return <div key={`${period.year}-${period.month}`} className="flex justify-between gap-2">
+                          <dt>{MESES[period.month - 1]} de {period.year}</dt>
+                          <dd className="shrink-0 tabular-nums">{period.loading ? "Carregando…" : period.unavailable ? "Indisponível" : value}</dd>
+                        </div>
+                      })}
+                      {item.detail === "income" && (
+                        <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
+                          <dt>Saldo Atual + receitas dos cinco meses</dt>
+                          <dd className="shrink-0 tabular-nums">{incomeTotalStatus}</dd>
+                        </div>
+                      )}
+                      {item.detail === "expenses" && upcomingTotal != null && (
+                        <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
+                          <dt>Total dos cinco meses</dt><dd className="shrink-0 tabular-nums">{fmt(upcomingTotal)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>}
                   {"breakdown" in item && <dl className="mt-2 space-y-1 text-[11px] leading-tight text-muted">
                     <div className="flex justify-between gap-1">
                       <dt>{future ? "Saldo previsto anterior" : "Saldo Atual"}</dt>

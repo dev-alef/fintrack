@@ -7,7 +7,7 @@ const dashboard = "/dashboard"
 
 const steps = [
   { path: dashboard, target: "period", title: "Escolha o mês", text: "Use os seletores para consultar outro mês ou ano. A previsão acompanha o período selecionado." },
-  { path: dashboard, target: "summary", title: "Confira o resumo do mês", text: "Veja a receita estimada e os cinco meses anteriores, o total de contas e faturas e a sobra prevista do mês." },
+  { path: dashboard, target: "summary", title: "Confira o resumo do mês", text: "Veja a receita estimada e o total de contas e faturas deste mês e dos próximos cinco, além da sobra prevista do mês." },
   { path: dashboard, target: "month-settings", title: "Atualize seu Saldo Atual", text: "Informe quanto dinheiro você tem disponível hoje. Quando receber um freela ou fizer um pagamento, confira seu saldo e atualize o campo. Use Aplicar alterações para guardar o valor." },
   { path: dashboard, target: "invoices", title: "Organize as faturas", text: "Cadastre seus cartões e informe as faturas do mês. Faturas vazias valem R$ 0,00. Ao marcar uma fatura como paga, ela sai da lista de pendências." },
   { path: dashboard, target: "bills", title: "Acompanhe as contas fixas", text: "Cadastre os gastos recorrentes e marque os pagamentos feitos. O status atualiza os compromissos em aberto. O Saldo Atual é atualizado por você na configuração do mês." },
