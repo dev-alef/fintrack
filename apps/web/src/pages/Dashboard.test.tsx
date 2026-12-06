@@ -156,30 +156,54 @@ it('não apresenta projeção monetária quando as faturas anuais falham ou carr
   expect(render(client)).not.toContain('Saldo acumulado previsto')
 })
 
-it('agrupa os totais e mostra os cinco meses anteriores, inclusive na virada do ano', () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date(2031, 1, 15))
-  try {
+describe('Próximos cinco meses no resumo do Dashboard', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('usa o planejamento de cada ano na virada e preserva os totais do mês selecionado', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2031, 10, 15))
     const client = fixture()
-    const row = (month: number, income: number) => ({ month, estimated_income: String(income), total_fixed_bills: '100.00' })
-    client.setQueryData(['annualSummary', 'alice', 2031], [row(1, 1000)])
-    client.setQueryData(['annualSummary', 'alice', 2030], [row(12, 1001), row(11, 1002), row(10, 1003), row(9, 1004)])
+    const row = (month: number, income: string | null, invoices: string) => ({
+      month, estimated_income: income, total_fixed_bills: '100.10', total_card_expenses: invoices,
+    })
+    client.setQueryData(['annual', 'alice', 2031], [{
+      id: 'card', name: 'Cartão', color: '#000',
+      monthly_breakdown: [{ month: 11, amount: '200.00' }, { month: 12, amount: '50.20' }],
+    }])
+    client.setQueryData(['annualSummary', 'alice', 2031], [row(12, '1004', '50.20')])
+    client.setQueryData(['annualSummary', 'alice', 2032], [
+      row(1, '2001', '70.11'), row(2, null, '0'), row(3, '0', '40'), row(4, '2004', '90.30'), row(5, '2005', '100'),
+    ])
+
     const html = render(client)
+    expect(cardValue(html, 'Receita estimada')).toBe(fmt(1000))
     expect(cardValue(html, 'Contas e faturas')).toBe(fmt(300))
     expect(html).toContain('<dt>Contas fixas</dt>')
     expect(html).toContain('<dt>Faturas dos cartões</dt>')
-    expect(html).not.toContain('>Mês anterior<')
-    for (const label of ['Janeiro de 2031', 'Dezembro de 2030', 'Novembro de 2030', 'Outubro de 2030', 'Setembro de 2030']) {
-      expect(html).toContain(`<dt>${label}</dt>`)
+    expect(html).not.toContain('Cinco meses anteriores')
+    for (const label of ['Dezembro de 2031', 'Janeiro de 2032', 'Fevereiro de 2032', 'Março de 2032', 'Abril de 2032']) {
+      expect(html.split(`<dt>${label}</dt>`)).toHaveLength(3)
     }
-    expect(html).toContain(fmt(1004))
-    expect(html).toContain('Sobra prevista até dezembro')
-    expect(html).not.toContain('Sobra prevista para os próximos 3 meses')
-    expect(html.match(/Saldo previsto em dezembro de 2031/g)).toHaveLength(1)
-    expect(html).toContain('fevereiro de 2031')
-    expect(html).toContain('novembro de 2031')
-    expect(html).not.toContain('janeiro de 2032')
-  } finally {
-    vi.useRealTimers()
-  }
+    expect(html).not.toContain('<dt>Novembro de 2031</dt>')
+    expect(html).not.toContain('<dt>Maio de 2032</dt>')
+    expect(html).toContain(`<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(2001)}</dd>`)
+    expect(html).toContain(`<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(170.21)}</dd>`)
+    expect(html).toContain('<dt>Fevereiro de 2032</dt><dd class="shrink-0 tabular-nums">Não informada</dd>')
+    expect(html).toContain(`<dt>Março de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(0)}</dd>`)
+    expect(html).toContain(`<dt>Total dos cinco meses</dt><dd class="shrink-0 tabular-nums">${fmt(751.11)}</dd>`)
+  })
+
+  it('preserva os totais atuais e evita somar a previsão incompleta se o próximo ano falhar', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2031, 11, 15))
+    const client = fixture()
+    const key = ['annualSummary', 'alice', 2032]
+    client.setQueryData(key, [])
+    client.getQueryCache().find({ queryKey: key })!.setState({ status: 'error', error: new Error('offline') })
+
+    const html = render(client)
+    expect(cardValue(html, 'Contas e faturas')).toBe(fmt(300))
+    expect(html).toContain('<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">Indisponível</dd>')
+    expect(html).not.toContain('<dt>Total dos cinco meses</dt>')
+  })
 })
