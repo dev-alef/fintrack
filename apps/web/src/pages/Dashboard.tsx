@@ -143,22 +143,11 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       unavailable: nextYear && nextYearSummary.isError,
     }
   })
-  const upcomingTotal = upcomingMonths.every(period => period.expensesCents != null && !period.unavailable)
-    ? upcomingMonths.reduce((sum, period) => sum + (period.expensesCents ?? 0), 0) / 100
-    : null
   const availableBalance = selectedToday ? config.balance : todayConfig.data?.balance
-  const upcomingIncome = upcomingMonths.every(period => period.income != null && !period.unavailable)
-    ? upcomingMonths.reduce((sum, period) => sum + Math.round(Number(period.income) * 100), 0)
-    : null
-  const incomeWithBalance = availableBalance == null || upcomingIncome == null
-    ? null
-    : (Math.round(Number(availableBalance) * 100) + upcomingIncome) / 100
-  const incomeTotalStatus = (!selectedToday && todayConfig.isError) || upcomingMonths.some(period => period.unavailable)
-    ? "Indisponível"
-    : (!selectedToday && todayConfig.isPending) || upcomingMonths.some(period => period.loading)
-      ? "Carregando…"
-      : availableBalance == null ? "Saldo não informado"
-        : incomeWithBalance == null ? "Receitas incompletas" : fmt(incomeWithBalance)
+  const balanceCents = availableBalance == null ? null : Math.round(Number(availableBalance) * 100)
+  const balanceStatus = !selectedToday && todayConfig.isError ? "Indisponível"
+    : !selectedToday && todayConfig.isPending ? "Carregando…"
+      : balanceCents == null ? "Saldo não informado" : null
   const { data: goals = [], isLoading: goalsLoading, isError: goalsError } = useQuery<Goal[]>({ queryKey: ["goals", userId], queryFn: () => api.get("/goals").then((r) => r.data) })
 
   const { data: portfolio = [], isLoading: portfolioLoading, isError: portfolioError } = usePortfolio(userId)
@@ -341,28 +330,20 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                     <div className="flex justify-between gap-2"><dt>Faturas dos cartões</dt><dd className="tabular-nums">{fmt(totalCards)}</dd></div>
                   </dl>}
                   {item.detail && <div className="mt-3 border-t border-border pt-2 text-xs text-muted">
-                    <p className="mb-1.5 font-medium">Próximos cinco meses</p>
+                    <p className="mb-1.5 font-medium">
+                      Próximos cinco meses{item.detail === "income" && " · Saldo + receita"}
+                    </p>
                     <dl className="space-y-1">
                       {upcomingMonths.map(period => {
                         const value = item.detail === "income"
-                          ? period.income == null ? "Não informada" : fmt(period.income)
+                          ? period.income == null ? "Não informada"
+                            : balanceStatus ?? fmt(((balanceCents ?? 0) + Math.round(Number(period.income) * 100)) / 100)
                           : period.expensesCents == null ? "Indisponível" : fmt(period.expensesCents / 100)
                         return <div key={`${period.year}-${period.month}`} className="flex justify-between gap-2">
                           <dt>{MESES[period.month - 1]} de {period.year}</dt>
                           <dd className="shrink-0 tabular-nums">{period.loading ? "Carregando…" : period.unavailable ? "Indisponível" : value}</dd>
                         </div>
                       })}
-                      {item.detail === "income" && (
-                        <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
-                          <dt>Saldo Atual + receitas dos cinco meses</dt>
-                          <dd className="shrink-0 tabular-nums">{incomeTotalStatus}</dd>
-                        </div>
-                      )}
-                      {item.detail === "expenses" && upcomingTotal != null && (
-                        <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
-                          <dt>Total dos cinco meses</dt><dd className="shrink-0 tabular-nums">{fmt(upcomingTotal)}</dd>
-                        </div>
-                      )}
                     </dl>
                   </div>}
                   {"breakdown" in item && <dl className="mt-2 space-y-1 text-[11px] leading-tight text-muted">
