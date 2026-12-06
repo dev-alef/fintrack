@@ -6,53 +6,14 @@ import { Button } from '@/components/ui/button'
 
 type Period = { month: number; year: number }
 interface PayoffMonth extends Period { amount: string; invoice_count: number }
-type Projection = { start: Period; end: Period | null } & (
-  | { status: 'not_applicable' }
-  | { status: 'past_due' }
-  | { status: 'out_of_range' }
-  | { status: 'incomplete'; missingBalance: boolean; missingMonths: (Period & { cards: string[] })[] }
-  | { status: 'ready'; current_balance: string; fixed_bills: string; card_expenses: string; balance: string }
-)
-export interface PayoffResponse {
+interface PayoffResponse {
   months: PayoffMonth[]
-  timeline: (Period & { total: string; paid: string; open: string; invoice_count: number; missing_count: number })[]
-  projection: Projection
+  timeline: (Period & { total: string; missing_count: number })[]
 }
 const months = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 const label = (p: Period) => `${months[p.month - 1]} de ${p.year}`
 const monthIndex = (p: Period) => p.year * 12 + p.month - 1
 const fmt = (value: string | number) => Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
-function BalanceProjection({ projection: p }: { projection: Projection }) {
-  if (p.status === 'not_applicable') return null
-  return <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
-    <h4 className="text-sm font-semibold text-text">Saldo previsto ao final do mês de quitação</h4>
-    {p.status === 'past_due' ? <p className="text-sm text-warning">Regularize as faturas de meses anteriores antes de calcular o saldo: confirme os pagamentos ou ajuste o planejamento para o mês em que vai pagá-las.</p>
-      : p.status === 'out_of_range' ? <p className="text-sm text-warning">Revise as faturas: há valores fora dos anos aceitos pelo planejamento (até 2100).</p>
-      : p.status === 'incomplete' ? <>
-        <p className="text-sm text-warning">Planejamento incompleto. Confira o Saldo Atual e os dados do planejamento.</p>
-        {p.missingBalance && <p className="text-sm text-muted">Falta informar o Saldo Atual no Dashboard.</p>}
-        {p.missingMonths.length > 0 && <details className="text-sm text-muted">
-          <summary className="cursor-pointer font-medium">Ver {p.missingMonths.length} {p.missingMonths.length === 1 ? 'mês com dados faltantes' : 'meses com dados faltantes'}</summary>
-          <ul className="mt-2 max-h-56 space-y-2 overflow-auto pl-4 list-disc">
-            {p.missingMonths.map(m => <li key={`${m.year}-${m.month}`} className="break-words">{label(m)}: faturas de {m.cards.join(', ')}.</li>)}
-          </ul>
-        </details>}
-      </> : <>
-        <p className={`text-2xl font-bold tabular-nums ${Number(p.balance) < 0 ? 'text-expense' : 'text-income'}`}>{fmt(p.balance)}</p>
-        <p className="text-xs text-muted">De {label(p.start)} até o fim de {label(p.end!)}.</p>
-        <dl className="space-y-2 text-sm">
-          {[
-            ['Saldo Atual', p.current_balance],
-            ['− Contas fixas ainda não pagas', p.fixed_bills],
-            ['− Faturas ainda não pagas', p.card_expenses],
-          ].map(([title, value]) => <div key={title} className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">{title}</dt><dd className="tabular-nums text-text">{fmt(value)}</dd></div>)}
-        </dl>
-        {Number(p.balance) < 0 && <p className="text-sm text-expense">Com o Saldo Atual informado, os pagamentos pendentes superam o valor disponível.</p>}
-      </>}
-    <p className="text-xs text-muted">O cálculo parte do Saldo Atual e desconta somente contas fixas e faturas ainda não pagas até a quitação; receitas futuras não entram. Investimentos, metas, empréstimos e lançamentos avulsos ficam fora desta conta.</p>
-  </div>
-}
 
 export function CardPayoffForecast({ userId }: { userId: string }) {
   const now = new Date()
@@ -90,9 +51,8 @@ export function CardPayoffForecast({ userId }: { userId: string }) {
           </li>)}
         </ol>
       </div>}
-      {query.data && <BalanceProjection projection={query.data.projection} />}
     </>}
-    <p className="text-xs text-muted">Inclua todas as parcelas futuras no Planejamento do ano. Novas compras alteram a previsão. As contas fixas não definem a data de quitação, mas são descontadas do saldo previsto.</p>
+    <p className="text-xs text-muted">Inclua todas as parcelas futuras no Planejamento do ano. Novas compras alteram a previsão.</p>
     <a href="#annual-planning" className="inline-block text-xs text-primary underline underline-offset-2">Ir para o planejamento</a>
   </section>
 }

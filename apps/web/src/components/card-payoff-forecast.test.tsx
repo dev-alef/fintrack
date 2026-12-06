@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { CardPayoffForecast, type PayoffResponse } from './card-payoff-forecast'
+import { CardPayoffForecast } from './card-payoff-forecast'
 
 const clients: QueryClient[] = []
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); vi.useRealTimers() })
-function fixture(entries: { year: number; month: number; amount: string; invoice_count: number }[], projection?: PayoffResponse['projection']) {
+function fixture(entries: { year: number; month: number; amount: string; invoice_count: number }[], projection?: object) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-10-07T12:00:00'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
@@ -24,7 +24,7 @@ describe('Previsão de quitação dos cartões', () => {
     ]))
     expect(html).toContain('fevereiro de 2027')
     expect(html).toContain('R$ 50,60 em 4 faturas em aberto')
-    expect(html).toContain('Regularize as faturas de meses anteriores')
+    expect(html).not.toContain('Regularize as faturas de meses anteriores')
     expect(html).toContain('se você pagar todas elas')
     expect(html).toContain('href="#annual-planning"')
   })
@@ -44,24 +44,15 @@ describe('Previsão de quitação dos cartões', () => {
     expect(render(client)).not.toContain('Nenhuma fatura em aberto cadastrada')
     expect(render(client, 'bob')).toContain('Calculando previsão')
   })
-  it('mostra a conta do saldo e avisa quando o resultado é negativo', () => {
+  it('oculta o saldo de quitação mesmo quando a API devolve um valor calculado', () => {
     const html = render(fixture([{ year: 2026, month: 10, amount: '100.00', invoice_count: 1 }], {
       status: 'ready', start: { year: 2026, month: 10 }, end: { year: 2026, month: 10 },
       current_balance: '0.00', fixed_bills: '50.00', card_expenses: '100.00', balance: '-150.00',
     }))
-    expect(html).toContain('-R$ 150,00')
-    expect(html).toContain('os pagamentos pendentes superam o valor disponível')
-    expect(html).toContain('Faturas ainda não pagas')
+    expect(html).toContain('outubro de 2026')
+    expect(html).toContain('R$ 100,00 em 1 fatura em aberto')
+    expect(html).not.toContain('Saldo previsto ao final do mês de quitação')
+    expect(html).not.toContain('-R$ 150,00')
+    expect(html).not.toContain('O cálculo parte do Saldo Atual')
   })
-  it('explica lacunas sem inventar um saldo zero', () => {
-    const html = render(fixture([{ year: 2026, month: 12, amount: '100.00', invoice_count: 1 }], {
-      status: 'incomplete', start: { year: 2026, month: 10 }, end: { year: 2026, month: 12 }, missingBalance: true,
-      missingMonths: [{ year: 2026, month: 11, cards: ['Banco'] }],
-    }))
-    expect(html).toContain('Planejamento incompleto')
-    expect(html).toContain('Falta informar o Saldo Atual')
-    expect(html).toContain('novembro de 2026: faturas de Banco')
-    expect(html).not.toContain('R$ 0,00')
-  })
-
 })
