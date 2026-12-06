@@ -1,3 +1,4 @@
+import { PaymentCheck } from "@/components/payment-check"
 import { TutorialButton } from "@/components/site-tour"
 import { OnboardingInvitation } from "@/components/onboarding-invitation"
 import { Link } from "react-router-dom"
@@ -461,25 +462,13 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                   </div>
                 ) : (
                   <div key={`${c.id}-${month}-${year}`} className="flex items-center gap-2.5">
-                    {/* Mesmo ponto redondo das contas fixas, logo ao lado. Sem
-                        ele, o unico lugar de marcar fatura paga era a tabela do
-                        ano la embaixo - e o painel dizia quanto falta pagar sem
-                        dar como mexer nisso aqui, onde o mes e administrado. */}
-                    <button
-                      type="button"
+                    <PaymentCheck
                       disabled={val <= 0 || Number(currentDraft.cartoes[c.id]) !== val || toggleCardExpense.isPending || planning.salvando}
                       onClick={() => toggleCardExpense.mutate({ cardId: c.id, month, year, paid: !exp?.paid })}
-                      aria-pressed={!!exp?.paid}
+                      checked={!!exp?.paid}
                       aria-label={`Marcar fatura ${c.name} como ${exp?.paid ? "em aberto" : "paga"}`}
                       title={val <= 0 ? "Lance o valor da fatura primeiro" : undefined}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
-                      style={{ background: exp?.paid ? "var(--success)" : "transparent" }}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: exp?.paid ? "var(--surface)" : "transparent" }}
-                      />
-                    </button>
+                    />
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden="true" />
                     <div className="flex-1 min-w-0">
                       <p className={cn("truncate text-sm font-medium", exp?.paid ? "text-muted line-through" : "text-text")}>
@@ -579,23 +568,11 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                 </div>
               ) : (
                 <div className={cn("flex items-center gap-2.5 rounded-lg border bg-bg p-3", b.paid ? "border-success/30" : "border-border")} key={b.id}>
-                  {/* A linha inteira alterna o pagamento, como no desenho. O
-                      checkbox nativo virou um ponto redondo, mas continua sendo
-                      um controle de verdade: button com aria-pressed, que
-                      leitores de tela anunciam como alternavel. */}
-                  <button
-                    type="button"
+                  <PaymentCheck
                     onClick={() => togglePayment.mutate({ billId: b.id, month, year, paid: !b.paid })}
-                    aria-pressed={!!b.paid}
+                    checked={!!b.paid}
                     aria-label={`Marcar ${b.name} como ${b.paid ? "pendente" : "paga"}`}
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    style={{ background: b.paid ? "var(--success)" : "transparent" }}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ background: b.paid ? "var(--surface)" : "transparent" }}
-                    />
-                  </button>
+                  />
                   <div className="flex-1 min-w-0">
                     <p className={cn("truncate text-sm font-medium", b.paid ? "text-muted" : "text-text")}>{b.name}</p>
                     {b.due_day ? <p className="text-xs text-muted">vence dia {b.due_day}</p> : null}

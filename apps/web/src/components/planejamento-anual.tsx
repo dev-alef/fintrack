@@ -1,3 +1,4 @@
+import { PaymentCheck } from "@/components/payment-check"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowDownToLine } from "lucide-react"
 import api from "../services/api"
@@ -193,28 +194,14 @@ export function PlanejamentoAnual({
                             aria-label={`Fatura ${c.name} de ${nome}`}
                             className="w-20 rounded-md border border-border bg-field px-2 py-1 text-right text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                           />
-                          {/* Só aparece com fatura lançada: marcar "pago" numa
-                              fatura vazia não quer dizer nada.
-
-                              Mesmo ponto redondo das contas fixas no painel -
-                              é a mesma ação, e um controle de aparência
-                              diferente pareceria outra coisa. */}
                           {temValor && (
-                            <button
-                              type="button"
+                            <PaymentCheck
                               disabled={!valorSalvo || marcarFatura.isPending}
                               title={!valorSalvo ? 'Aplique o valor da fatura antes de marcar o pagamento' : undefined}
                               onClick={() => marcarFatura.mutate({ cardId: c.id, month: mes, paid: !pago })}
-                              aria-pressed={pago}
+                              checked={pago}
                               aria-label={`Fatura ${c.name} de ${nome} paga`}
-                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
-                              style={{ background: pago ? "var(--success)" : "transparent" }}
-                            >
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ background: pago ? "var(--surface)" : "transparent" }}
-                              />
-                            </button>
+                            />
                           )}
                         </div>
                       </TableCell>

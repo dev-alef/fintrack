@@ -205,6 +205,114 @@ button {
   outline-offset: 2px;
 }
 
+/* Checkboxes nativos e botões de pagamento compartilham o feedback de interação. */
+.pv-check {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 1.5px solid var(--text-3);
+  color: var(--link);
+  background: var(--field);
+}
+
+.pv-payment-check {
+  border-radius: 50%;
+}
+
+.pv-payment-check[aria-pressed="false"] svg {
+  opacity: 0;
+}
+
+.pv-check[data-state="indeterminate"] .pv-check-tick,
+.pv-check:not([data-state="indeterminate"]) .pv-check-mixed {
+  display: none;
+}
+
+.pv-check:is([aria-pressed="true"], [data-state="checked"], [data-state="indeterminate"]) {
+  border-color: var(--income);
+  background: var(--income);
+  color: var(--bg);
+}
+
+input[type="checkbox"]:not([aria-hidden="true"]) {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--income);
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
+:is(.pv-check, input[type="checkbox"]:not([aria-hidden="true"])) {
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.pv-payment-check svg {
+  transition: opacity 150ms ease;
+}
+
+:is(.pv-check, input[type="checkbox"]:not([aria-hidden="true"])):disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+:is(.pv-check, input[type="checkbox"]:not([aria-hidden="true"])):enabled:active {
+  transform: scale(.92);
+}
+
+label:has(> input[type="checkbox"]:enabled, + input[type="checkbox"]:enabled) {
+  cursor: pointer;
+}
+
+.pv-payment-check:enabled:focus-visible svg {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .pv-check:enabled:hover,
+  input[type="checkbox"]:not([aria-hidden="true"]):enabled:hover,
+  label:hover > input[type="checkbox"]:enabled,
+  label:hover + input[type="checkbox"]:enabled {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 42%, transparent);
+  }
+
+  .pv-check:enabled:not([aria-pressed="true"], [data-state="checked"], [data-state="indeterminate"]):hover {
+    border-color: var(--link);
+    background: var(--surface-2);
+  }
+
+  .pv-payment-check:enabled:hover svg {
+    opacity: 1;
+  }
+
+  label:has(> input[type="checkbox"]:enabled, + input[type="checkbox"]:enabled):hover {
+    color: var(--link);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.pv-check, input[type="checkbox"]:not([aria-hidden="true"])),
+  .pv-payment-check svg {
+    transition: none;
+  }
+
+  :is(.pv-check, input[type="checkbox"]:not([aria-hidden="true"])):enabled:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .pv-check:is([aria-pressed="true"], [data-state="checked"], [data-state="indeterminate"]) {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 /* ===== RESPONSIVO MOBILE — preserva comportamento de páginas ainda com estilo inline ===== */
 @media (max-width: 768px) {
   div[style*="grid-template-columns: 1fr 1fr"] {
