@@ -14,7 +14,7 @@ export function YearCashForecast({ forecast, year, formata }: { forecast: Annual
   const balanceTone = (value: number | null) => value == null ? 'text-muted' : value < 0 ? 'text-expense' : 'text-income'
 
   return (
-    <section aria-labelledby="year-cash-title">
+    <section aria-labelledby="year-cash-title" data-tour="forecast">
       <h3 id="year-cash-title" className="font-semibold text-text">Sobra prevista até dezembro</h3>
       <p className="mt-1 text-sm text-muted">A previsão parte do Saldo Atual e desconta contas e faturas em aberto. Nos meses futuros, soma a receita estimada ao saldo previsto anterior.</p>
 
