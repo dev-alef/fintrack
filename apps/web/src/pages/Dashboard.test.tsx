@@ -159,7 +159,7 @@ it('não apresenta projeção monetária quando as faturas anuais falham ou carr
 describe('Próximos cinco meses no resumo do Dashboard', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('usa o planejamento de cada ano na virada e preserva os totais do mês selecionado', () => {
+  it('soma o mesmo Saldo Atual à receita de cada mês e preserva os totais mensais na virada do ano', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2031, 10, 15))
     const client = fixture()
@@ -186,20 +186,19 @@ describe('Próximos cinco meses no resumo do Dashboard', () => {
     }
     expect(html).not.toContain('<dt>Novembro de 2031</dt>')
     expect(html).not.toContain('<dt>Maio de 2032</dt>')
-    expect(html).toContain(`<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(2001)}</dd>`)
+    expect(html).toContain(`<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(2101)}</dd>`)
     expect(html).toContain(`<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(170.21)}</dd>`)
     expect(html).toContain('<dt>Fevereiro de 2032</dt><dd class="shrink-0 tabular-nums">Não informada</dd>')
-    expect(html).toContain(`<dt>Março de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(0)}</dd>`)
-    expect(html).toContain(`<dt>Total dos cinco meses</dt><dd class="shrink-0 tabular-nums">${fmt(751.11)}</dd>`)
-    expect(html).toContain('Receitas incompletas')
+    expect(html).toContain(`<dt>Março de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(100)}</dd>`)
+    expect(html).toContain(`<dt>Abril de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(2104)}</dd>`)
+    expect(html).not.toContain('<dt>Total dos cinco meses</dt>')
+    expect(html).not.toContain('Saldo Atual + receitas dos cinco meses')
 
-    client.setQueryData(['annualSummary', 'alice', 2032], [
-      row(1, '2001', '70.11'), row(2, '2500', '0'), row(3, '0', '40'), row(4, '2004', '90.30'),
-    ])
-    expect(render(client)).toContain(`<dd class="shrink-0 tabular-nums">${fmt(7609)}</dd>`)
+    client.setQueryData(['config', 'alice', 11, 2031], { estimated_income: '1000.00', balance: null })
+    expect(render(client)).toContain('<dt>Janeiro de 2032</dt><dd class="shrink-0 tabular-nums">Saldo não informado</dd>')
   })
 
-  it('preserva os totais atuais e evita somar a previsão incompleta se o próximo ano falhar', () => {
+  it('preserva os totais atuais se a consulta do próximo ano falhar', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2031, 11, 15))
     const client = fixture()
