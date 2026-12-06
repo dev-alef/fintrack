@@ -11,6 +11,7 @@ import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query"
 import { CartaoIA } from "@/components/cartao-ia"
 import { GraficoAno } from "@/components/grafico-ano"
+import { DashboardAiChat } from "@/components/dashboard-ai-chat"
 import { DonutCategorias } from "@/components/donut-categorias"
 import { Settings, CreditCard, Receipt, Calendar, Wallet, TrendingUp, AlertCircle, Pencil, Trash2 } from "lucide-react"
 import api from "../services/api"
@@ -80,6 +81,12 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const todayYear = now.getFullYear()
   const todayMonth = now.getMonth() + 1
   const future = year * 12 + month > todayYear * 12 + todayMonth
+  const selectedToday = year === todayYear && month === todayMonth
+  const todayConfig = useQuery<Config>({
+    queryKey: ["config", userId, todayMonth, todayYear],
+    queryFn: () => api.get(`/finance/config?month=${todayMonth}&year=${todayYear}`).then(r => r.data),
+    enabled: !selectedToday,
+  })
   const bridgeYears = Array.from({ length: Math.max(0, year - todayYear) }, (_, index) => todayYear + index)
   const bridgeSummaries = useQueries({ queries: bridgeYears.map(bridgeYear => ({
     queryKey: ["annualSummary", userId, bridgeYear],
@@ -139,6 +146,19 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const upcomingTotal = upcomingMonths.every(period => period.expensesCents != null && !period.unavailable)
     ? upcomingMonths.reduce((sum, period) => sum + (period.expensesCents ?? 0), 0) / 100
     : null
+  const availableBalance = selectedToday ? config.balance : todayConfig.data?.balance
+  const upcomingIncome = upcomingMonths.every(period => period.income != null && !period.unavailable)
+    ? upcomingMonths.reduce((sum, period) => sum + Math.round(Number(period.income) * 100), 0)
+    : null
+  const incomeWithBalance = availableBalance == null || upcomingIncome == null
+    ? null
+    : (Math.round(Number(availableBalance) * 100) + upcomingIncome) / 100
+  const incomeTotalStatus = (!selectedToday && todayConfig.isError) || upcomingMonths.some(period => period.unavailable)
+    ? "Indisponível"
+    : (!selectedToday && todayConfig.isPending) || upcomingMonths.some(period => period.loading)
+      ? "Carregando…"
+      : availableBalance == null ? "Saldo não informado"
+        : incomeWithBalance == null ? "Receitas incompletas" : fmt(incomeWithBalance)
   const { data: goals = [], isLoading: goalsLoading, isError: goalsError } = useQuery<Goal[]>({ queryKey: ["goals", userId], queryFn: () => api.get("/goals").then((r) => r.data) })
 
   const { data: portfolio = [], isLoading: portfolioLoading, isError: portfolioError } = usePortfolio(userId)
@@ -283,6 +303,8 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
         </div>
       </div>
 
+      <DashboardAiChat />
+
       {hasCriticalError && (
         <Card className="border-danger/30 bg-danger/10">
           <CardContent className="flex items-center gap-3 p-4 text-sm text-danger">
@@ -330,6 +352,12 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                           <dd className="shrink-0 tabular-nums">{period.loading ? "Carregando…" : period.unavailable ? "Indisponível" : value}</dd>
                         </div>
                       })}
+                      {item.detail === "income" && (
+                        <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
+                          <dt>Saldo Atual + receitas dos cinco meses</dt>
+                          <dd className="shrink-0 tabular-nums">{incomeTotalStatus}</dd>
+                        </div>
+                      )}
                       {item.detail === "expenses" && upcomingTotal != null && (
                         <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2 font-semibold text-text">
                           <dt>Total dos cinco meses</dt><dd className="shrink-0 tabular-nums">{fmt(upcomingTotal)}</dd>

@@ -191,6 +191,12 @@ describe('Próximos cinco meses no resumo do Dashboard', () => {
     expect(html).toContain('<dt>Fevereiro de 2032</dt><dd class="shrink-0 tabular-nums">Não informada</dd>')
     expect(html).toContain(`<dt>Março de 2032</dt><dd class="shrink-0 tabular-nums">${fmt(0)}</dd>`)
     expect(html).toContain(`<dt>Total dos cinco meses</dt><dd class="shrink-0 tabular-nums">${fmt(751.11)}</dd>`)
+    expect(html).toContain('Receitas incompletas')
+
+    client.setQueryData(['annualSummary', 'alice', 2032], [
+      row(1, '2001', '70.11'), row(2, '2500', '0'), row(3, '0', '40'), row(4, '2004', '90.30'),
+    ])
+    expect(render(client)).toContain(`<dd class="shrink-0 tabular-nums">${fmt(7609)}</dd>`)
   })
 
   it('preserva os totais atuais e evita somar a previsão incompleta se o próximo ano falhar', () => {

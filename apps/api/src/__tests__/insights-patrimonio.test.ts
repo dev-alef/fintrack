@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { generateInsights } from '../services/insights.service'
+import { chatWithInsights, generateInsights } from '../services/insights.service'
 
 const state = vi.hoisted(() => ({ balance: '100.00' as string | null, invoices: [{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}] }))
 beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockClear() })
@@ -47,4 +47,28 @@ it('informa dados ausentes à IA sem inventar saldo zero ou fatura inexistente',
   expect(result.summary.balance).toBe(400)
   expect(result.summary.missing).toEqual([])
   expect(generateContent.mock.calls[1][0]).toContain('sem assumir zero nem afirmar um saldo previsto')
+})
+
+it('usa os compromissos em aberto e preserva o contexto da conversa no chat dos Insights', async () => {
+  state.balance = '500.00'
+  const history = [{ question: 'Por que meu saldo mudou?', answer: 'Vamos olhar o mês.' }]
+  const question = 'Quanto posso gastar sem comprometer as contas?'
+  expect(await chatWithInsights('alice', question, history)).toEqual({ answer: 'Análise de teste' })
+  const prompt = JSON.parse(generateContent.mock.calls[0][0])
+  expect(prompt).toMatchObject({
+    fatosDoMes: {
+      saldoAtual: 500, contasFixasEmAberto: 100, faturasEmAberto: 200,
+      sobraAposContasEFaturasEmAberto: 200, limiteParaGastosExtras: 200,
+    },
+    historico: history,
+    pergunta: question,
+  })
+  state.balance = '100.00'
+  await chatWithInsights('alice', question, history)
+  expect(JSON.parse(generateContent.mock.calls[1][0]).fatosDoMes).toMatchObject({
+    sobraAposContasEFaturasEmAberto: -200, limiteParaGastosExtras: 0,
+  })
+  state.balance = null
+  await chatWithInsights('alice', question, history)
+  expect(JSON.parse(generateContent.mock.calls[2][0]).fatosDoMes.limiteParaGastosExtras).toBeNull()
 })
