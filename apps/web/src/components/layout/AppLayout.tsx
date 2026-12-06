@@ -6,6 +6,7 @@ import Sidebar from "./Sidebar"
 import { Logo } from "../logo"
 import { useIsMobile } from "../../hooks/useIsMobile"
 import { cn } from "@/lib/utils"
+import { SiteTour } from "@/components/site-tour"
 import { LoadingActivity } from '@/components/loading-activity'
 
 export default function AppLayout() {
@@ -58,7 +59,9 @@ export default function AppLayout() {
           )}
         >
           <AvisoEmailNaoConfirmado />
-          <Outlet />
+          <SiteTour>
+            <div data-tour-page><Outlet /></div>
+          </SiteTour>
         </div>
       </main>
     </div>

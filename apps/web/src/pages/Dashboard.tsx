@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/site-tour"
 import { OnboardingInvitation } from "@/components/onboarding-invitation"
 import { Link } from "react-router-dom"
 import { ColorPicker } from "@/components/color-picker"
@@ -231,8 +232,8 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
     <div className="space-y-6">
       <OnboardingInvitation userId={userId} />
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="grid items-center gap-3 sm:grid-cols-[1fr_auto] xl:grid-cols-[1fr_auto_1fr]">
+        <div className="min-w-0">
           {/* O nome vem da sessao do servidor, nao da store: depois de um
               recarregamento a store ainda esta vazia por um instante, e o
               cabecalho piscaria "Boa noite," sem ninguem. */}
@@ -246,7 +247,8 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
             {MESES[month - 1]} em uma olhada
           </h2>
         </div>
-        <div className="flex items-center gap-2">
+        <TutorialButton dashboardOnly={planning.mexeu || planning.salvando} className="w-fit justify-self-start xl:justify-self-center" />
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-1 xl:justify-self-end" data-tour="period">
           <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
             <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -283,7 +285,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       ) : hasCriticalError ? null : (
         <>
           {/* Cards de resumo */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-tour="summary">
             {[
               { label: "Receita estimada", value: config.estimated_income == null ? null : estimatedIncome, tone: "text-income" as const, detail: "income" },
               { label: "Contas e faturas", value: totalBills + totalCards, tone: "text-expense" as const, detail: "expenses" },
@@ -327,7 +329,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
           </div>
 
           {/* Patrimônio */}
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2" data-tour="wealth">
             <Card>
               <CardContent className="p-5">
                 <div className="mb-1 flex items-center gap-2 text-xs text-muted">
@@ -389,7 +391,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
 
       {/* Configuração do mês + Faturas dos cartões */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card>
+        <Card data-tour="month-settings">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <Settings className="h-4 w-4 text-muted" aria-hidden="true" /> Configuração do mês
@@ -423,7 +425,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card data-tour="invoices">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <CreditCard className="h-4 w-4 text-muted" aria-hidden="true" /> Faturas dos cartões
@@ -538,7 +540,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       </div>
 
       {/* Despesas fixas */}
-      <Card>
+      <Card data-tour="bills">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle className="flex items-center gap-2 text-sm font-medium">
             <Receipt className="h-4 w-4 text-muted" aria-hidden="true" /> Despesas fixas
@@ -621,7 +623,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       </Card>
 
       {/* Gráficos */}
-      {annualLoading || annualCardsLoading || chartLoading || billsLoading || expensesLoading ? <LoadingState title="Preparando seus gráficos…" description="Organizando as entradas e saídas antes de mostrar os valores." /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      {annualLoading || annualCardsLoading || chartLoading || billsLoading || expensesLoading ? <LoadingState title="Preparando seus gráficos…" description="Organizando as entradas e saídas antes de mostrar os valores." /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-tour="charts">
         <GraficoAno dados={dadosDoAno} mesAtual={month} formata={fmt} />
         <DonutCategorias fatias={fatiasPorCategoria} formata={fmt} />
       </div>}
@@ -629,7 +631,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       {/* Planejamento do ano: a mesma tabela anual que ja existia aqui, agora
           editavel. Trocada no lugar em vez de virar tela nova - e onde a
           pessoa ja olha o ano, e onde ela ja configura o mes logo acima. */}
-      <Card id="annual-planning" className="scroll-mt-20">
+      <Card id="annual-planning" data-tour="annual-planning" className="scroll-mt-20">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-sm">
             <Calendar className="h-4 w-4 text-muted" aria-hidden="true" /> Planejamento do ano — {year}
