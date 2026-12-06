@@ -623,10 +623,20 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       </Card>
 
       {/* Gráficos */}
-      {annualLoading || annualCardsLoading || chartLoading || billsLoading || expensesLoading ? <LoadingState title="Preparando seus gráficos…" description="Organizando as entradas e saídas antes de mostrar os valores." /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-tour="charts">
-        <GraficoAno dados={dadosDoAno} mesAtual={month} formata={fmt} />
-        <DonutCategorias fatias={fatiasPorCategoria} formata={fmt} />
-      </div>}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-tour="charts">
+        {annualError || annualCardsError ? (
+          <p role="alert" className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">Não foi possível carregar o gráfico anual.</p>
+        ) : annualLoading || annualCardsLoading ? (
+          <LoadingState title="Carregando o gráfico anual…" description="Organizando as entradas e saídas do ano." />
+        ) : (
+          <GraficoAno dados={dadosDoAno} mesAtual={month} onMesChange={setMonth} formata={fmt} />
+        )}
+        <DonutCategorias
+          fatias={fatiasPorCategoria} ano={year} mes={month} meses={MESES} onMesChange={setMonth}
+          carregando={chartLoading || billsLoading || expensesLoading}
+          erro={chartError || billsError || expensesError} formata={fmt}
+        />
+      </div>
 
       {/* Planejamento do ano: a mesma tabela anual que ja existia aqui, agora
           editavel. Trocada no lugar em vez de virar tela nova - e onde a

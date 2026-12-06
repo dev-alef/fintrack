@@ -1,86 +1,123 @@
+import { useState } from "react"
+import { LoadingState } from "@/components/loading-state"
+
 const CORES = ["var(--cat-1)", "var(--cat-2)", "var(--cat-3)", "var(--cat-4)", "var(--cat-5)", "var(--cat-6)"]
+const PERCENTUAL = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 })
 
 export type FatiaCategoria = { nome: string; valor: number }
 
 type Props = {
   fatias: FatiaCategoria[]
+  ano: number
+  mes: number
+  meses: string[]
+  onMesChange: (mes: number) => void
+  carregando: boolean
+  erro: boolean
   formata: (valor: number) => string
 }
 
-/**
- * "Para onde foi" — rosca à esquerda, legenda à direita.
- *
- * A rosca é um `conic-gradient` num círculo com um furo por cima, e não um SVG
- * de biblioteca. Além de ser o desenho pedido, evita o problema que o gráfico
- * anterior tinha: a legenda do Recharts fica embaixo e quebra em telas
- * estreitas, empurrando o gráfico para cima e cortando as fatias.
- */
-export function DonutCategorias({ fatias, formata }: Props) {
-  const total = fatias.reduce((s, f) => s + f.valor, 0)
-
-  if (total === 0) {
-    return (
-      <div className="rounded-2xl border border-border bg-surface p-6">
-        <h2 className="text-xl text-text" style={{ fontFamily: "var(--font-heading)" }}>
-          Para onde foi
-        </h2>
-        <p className="mt-4 text-sm text-muted">
-          Nada lançado neste mês ainda. Assim que houver uma conta fixa, uma fatura ou uma
-          transação, elas aparecem aqui divididas por nome.
-        </p>
+export function DonutCategorias({ fatias, ano, mes, meses, onMesChange, carregando, erro, formata }: Props) {
+  return (
+    <section className="min-w-0 rounded-2xl border border-border bg-surface p-4 sm:p-6" aria-label="Para onde foi">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl text-text" style={{ fontFamily: "var(--font-heading)" }}>Para onde foi</h2>
+        <select
+          aria-label="Mês dos gastos"
+          className="rounded-lg border border-border bg-field px-2 py-1.5 text-sm text-text focus-visible:outline-2 focus-visible:outline-ring"
+          value={mes}
+          onChange={event => onMesChange(Number(event.target.value))}
+        >
+          {meses.map((nome, i) => <option key={nome} value={i + 1}>{nome}</option>)}
+        </select>
       </div>
-    )
+
+      {erro ? (
+        <p role="alert" className="mt-4 text-sm text-muted">Não foi possível carregar os gastos do mês.</p>
+      ) : carregando ? (
+        <LoadingState title="Carregando gastos do mês…" variant="inline" className="mt-4" />
+      ) : (
+        <Distribuicao key={`${ano}-${mes}`} fatias={fatias} formata={formata} />
+      )}
+    </section>
+  )
+}
+
+function Distribuicao({ fatias, formata }: Pick<Props, "fatias" | "formata">) {
+  const [nomeSelecionado, selecionar] = useState<string>()
+  const ordenadas = [...fatias].sort((a, b) => b.valor - a.valor)
+  const total = ordenadas.reduce((soma, fatia) => soma + fatia.valor, 0)
+  const selecionada = ordenadas.find(fatia => fatia.nome === nomeSelecionado) ?? ordenadas[0]
+
+  if (!selecionada || total <= 0) {
+    return <p className="mt-4 text-sm text-muted">Nada lançado neste mês ainda. Contas fixas, faturas e transações aparecem aqui por nome.</p>
   }
 
-  // As fatias mais altas primeiro: a rosca fica legível e a legenda vira um
-  // ranking, que é a pergunta real de quem olha ("no que gastei mais?").
-  const ordenadas = [...fatias].sort((a, b) => b.valor - a.valor)
-
-  // Cada parada de cor começa onde a anterior terminou. O acumulador precisa
-  // ser calculado em porcentagem, e não por fatia isolada, senão as fatias se
-  // sobrepõem e a última nunca fecha o círculo.
-  let acumulado = 0
-  const paradas = ordenadas.map((f, i) => {
-    const inicio = acumulado
-    acumulado += (f.valor / total) * 100
-    return `${CORES[i % CORES.length]} ${inicio}% ${acumulado}%`
+  let inicio = 0
+  const segmentos = ordenadas.map((fatia, i) => {
+    const tamanho = 100 * fatia.valor / total
+    const espaco = ordenadas.length > 1 ? Math.min(1.2, tamanho / 4) : 0
+    const segmento = { ...fatia, tamanho: tamanho - espaco, inicio: inicio + espaco / 2, cor: CORES[i % CORES.length] }
+    inicio += tamanho
+    return segmento
   })
+  const percentual = PERCENTUAL.format(selecionada.valor / total)
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-6">
-      <h2 className="text-xl text-text" style={{ fontFamily: "var(--font-heading)" }}>
-        Para onde foi
-      </h2>
+    <>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
+        <strong className="text-xl font-bold tabular-nums text-text">{formata(total)}</strong>
+        em gastos do mês
+      </p>
 
-      <div className="mt-5 flex items-center gap-6">
-        <div
-          className="relative h-[148px] w-[148px] flex-none rounded-full"
-          style={{ background: `conic-gradient(${paradas.join(", ")})` }}
-          role="img"
-          aria-label={`Distribuição de despesas por categoria, total ${formata(total)}`}
-        >
-          <div className="absolute inset-[26px] flex flex-col items-center justify-center rounded-full bg-surface">
-            <span className="text-lg leading-none text-text" style={{ fontFamily: "var(--font-heading)" }}>
-              {formata(total)}
-            </span>
-            <span className="mt-1 text-[11px] text-muted">no período</span>
+      <div className="mt-3 grid grid-cols-[minmax(5rem,7rem)_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)] sm:gap-4">
+        <div className="relative aspect-square" aria-hidden="true">
+          <svg viewBox="0 0 120 120" className="size-full">
+            <g transform="rotate(-90 60 60)">
+              {segmentos.map(({ nome, inicio, tamanho, cor }) => (
+                <circle
+                  key={nome} cx="60" cy="60" r="46" pathLength="100" fill="none" stroke={cor}
+                  strokeDasharray={`${tamanho} 100`} strokeDashoffset={-inicio}
+                  strokeWidth={nome === selecionada.nome ? 19 : 15}
+                  opacity={nome === selecionada.nome ? 1 : 0.72}
+                  onClick={() => selecionar(nome)}
+                  className="cursor-pointer transition-[opacity,stroke-width] motion-reduce:transition-none"
+                />
+              ))}
+            </g>
+          </svg>
+          <div className="pointer-events-none absolute inset-0 grid content-center justify-items-center">
+            <strong className="text-base tabular-nums sm:text-xl">{percentual}</strong>
+            <span className="text-[10px] text-muted">do mês</span>
           </div>
         </div>
 
-        <ul className="flex min-w-0 flex-1 flex-col gap-2.5">
-          {ordenadas.map((f, i) => (
-            <li key={f.nome} className="flex items-center gap-2.5 text-sm">
-              <span
-                className="h-2.5 w-2.5 flex-none rounded-full"
-                style={{ background: CORES[i % CORES.length] }}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate text-text">{f.nome}</span>
-              <span className="tabular-nums text-muted">{Math.round((f.valor / total) * 100)}%</span>
+        <ul className="grid min-w-0 gap-1">
+          {segmentos.map(({ nome, valor, cor }) => (
+            <li key={nome} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => selecionar(nome)}
+                aria-pressed={nome === selecionada.nome}
+                className="grid w-full min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-surface-2"
+              >
+                <span className="size-2.5 rounded-full" style={{ background: cor }} aria-hidden="true" />
+                <span className="break-words">{nome}</span>
+                <span className="font-semibold tabular-nums">{PERCENTUAL.format(valor / total)}</span>
+              </button>
             </li>
           ))}
         </ul>
       </div>
-    </div>
+
+      <div className="mt-3 flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-border pt-2 text-xs"
+        aria-live="polite" aria-atomic="true">
+        <div className="min-w-0 break-words">
+          <p>{selecionada.nome}</p>
+          <p className="text-[11px] text-muted">{percentual} do mês</p>
+        </div>
+        <strong className="tabular-nums">{formata(selecionada.valor)}</strong>
+      </div>
+    </>
   )
 }
