@@ -1,3 +1,4 @@
+import { PaymentCheck } from "@/components/payment-check"
 import { TutorialButton } from "@/components/site-tour"
 import { OnboardingInvitation } from "@/components/onboarding-invitation"
 import { Link } from "react-router-dom"
@@ -461,25 +462,13 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                   </div>
                 ) : (
                   <div key={`${c.id}-${month}-${year}`} className="flex items-center gap-2.5">
-                    {/* Mesmo ponto redondo das contas fixas, logo ao lado. Sem
-                        ele, o unico lugar de marcar fatura paga era a tabela do
-                        ano la embaixo - e o painel dizia quanto falta pagar sem
-                        dar como mexer nisso aqui, onde o mes e administrado. */}
-                    <button
-                      type="button"
+                    <PaymentCheck
                       disabled={val <= 0 || Number(currentDraft.cartoes[c.id]) !== val || toggleCardExpense.isPending || planning.salvando}
                       onClick={() => toggleCardExpense.mutate({ cardId: c.id, month, year, paid: !exp?.paid })}
-                      aria-pressed={!!exp?.paid}
+                      checked={!!exp?.paid}
                       aria-label={`Marcar fatura ${c.name} como ${exp?.paid ? "em aberto" : "paga"}`}
                       title={val <= 0 ? "Lance o valor da fatura primeiro" : undefined}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
-                      style={{ background: exp?.paid ? "var(--success)" : "transparent" }}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: exp?.paid ? "var(--surface)" : "transparent" }}
-                      />
-                    </button>
+                    />
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden="true" />
                     <div className="flex-1 min-w-0">
                       <p className={cn("truncate text-sm font-medium", exp?.paid ? "text-muted line-through" : "text-text")}>
@@ -579,23 +568,11 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                 </div>
               ) : (
                 <div className={cn("flex items-center gap-2.5 rounded-lg border bg-bg p-3", b.paid ? "border-success/30" : "border-border")} key={b.id}>
-                  {/* A linha inteira alterna o pagamento, como no desenho. O
-                      checkbox nativo virou um ponto redondo, mas continua sendo
-                      um controle de verdade: button com aria-pressed, que
-                      leitores de tela anunciam como alternavel. */}
-                  <button
-                    type="button"
+                  <PaymentCheck
                     onClick={() => togglePayment.mutate({ billId: b.id, month, year, paid: !b.paid })}
-                    aria-pressed={!!b.paid}
+                    checked={!!b.paid}
                     aria-label={`Marcar ${b.name} como ${b.paid ? "pendente" : "paga"}`}
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    style={{ background: b.paid ? "var(--success)" : "transparent" }}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ background: b.paid ? "var(--surface)" : "transparent" }}
-                    />
-                  </button>
+                  />
                   <div className="flex-1 min-w-0">
                     <p className={cn("truncate text-sm font-medium", b.paid ? "text-muted" : "text-text")}>{b.name}</p>
                     {b.due_day ? <p className="text-xs text-muted">vence dia {b.due_day}</p> : null}
@@ -623,10 +600,20 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
       </Card>
 
       {/* Gráficos */}
-      {annualLoading || annualCardsLoading || chartLoading || billsLoading || expensesLoading ? <LoadingState title="Preparando seus gráficos…" description="Organizando as entradas e saídas antes de mostrar os valores." /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-tour="charts">
-        <GraficoAno dados={dadosDoAno} mesAtual={month} formata={fmt} />
-        <DonutCategorias fatias={fatiasPorCategoria} formata={fmt} />
-      </div>}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-tour="charts">
+        {annualError || annualCardsError ? (
+          <p role="alert" className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">Não foi possível carregar o gráfico anual.</p>
+        ) : annualLoading || annualCardsLoading ? (
+          <LoadingState title="Carregando o gráfico anual…" description="Organizando as entradas e saídas do ano." />
+        ) : (
+          <GraficoAno dados={dadosDoAno} mesAtual={month} onMesChange={setMonth} formata={fmt} />
+        )}
+        <DonutCategorias
+          fatias={fatiasPorCategoria} ano={year} mes={month} meses={MESES} onMesChange={setMonth}
+          carregando={chartLoading || billsLoading || expensesLoading}
+          erro={chartError || billsError || expensesError} formata={fmt}
+        />
+      </div>
 
       {/* Planejamento do ano: a mesma tabela anual que ja existia aqui, agora
           editavel. Trocada no lugar em vez de virar tela nova - e onde a
