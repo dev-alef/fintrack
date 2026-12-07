@@ -165,14 +165,14 @@ async function spendingLimitReply(userId: string) {
   const last = months.at(-1)!
   const lines = months.map(row => {
     const label = new Date(row.year, row.month - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-    return `${label}: ${row.spending_limit == null ? 'planejamento incompleto' : currency.format(Number(row.spending_limit))}`
+    if (row.balance == null) return `${label}: planejamento incompleto`
+    const balance = Number(row.balance)
+    return `${label}: ${balance < 0 ? `faltam ${currency.format(-balance)}` : currency.format(balance)}`
   })
-  const status = last.spending_limit == null
-    ? `Complete os dados do planejamento: ${last.missing.map(item => `${item.month}/${item.year} (${item.fields.join(', ')})`).join('; ')}.`
-    : Number(last.funding_gap) > 0
-      ? `O limite para os seis meses é ${currency.format(0)}. A maior falta de caixa antes da receita é de ${currency.format(Number(last.funding_gap))}.`
-      : `Você pode gastar até ${currency.format(Number(last.spending_limit))} hoje para manter a reserva do mês atual e dos cinco seguintes.`
-  return `${status}\n\nLimite hoje para cobrir as contas até cada mês:\n${lines.join('\n')}\n\nCálculo privado da Provisão com os valores salvos. Reservei contas e faturas antes de contar a receita de cada mês. Para incluir o que ainda vai receber no mês atual, use Calcular quanto posso gastar.`
+  const note = last.missing.length
+    ? `\n\nDados a preencher: ${last.missing.map(item => `${item.month}/${item.year} (${item.fields.join(', ')})`).join('; ')}.`
+    : last.spending_limit == null ? '' : `\n\nPara um gasto feito hoje, reservando as contas dos seis meses antes dos recebimentos, o limite conservador é ${currency.format(Number(last.spending_limit))}.`
+  return `Sobra prevista no fim de cada mês, após a receita e as contas e faturas em aberto:\n${lines.join('\n')}${note}\n\nOs valores carregam o saldo anterior e não devem ser somados. Confira os vencimentos antes de gastar. O cálculo é privado. Para incluir o que ainda vai receber neste mês, use Calcular quanto posso gastar.`
 }
 
 export async function chatWithInsights(userId: string, question: string, history: { question: string; answer: string }[]) {
