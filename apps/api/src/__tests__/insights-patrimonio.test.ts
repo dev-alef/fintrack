@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatWithInsights, generateInsights } from '../services/insights.service'
 
+const getSpendingLimit = vi.hoisted(() => vi.fn())
 const state = vi.hoisted(() => ({ balance: '100.00' as string | null, invoices: [{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}] }))
-beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockReset() })
+beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockReset();getSpendingLimit.mockReset() })
 const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn(async (_prompt: string) => ({ response: { text: (): string => 'Análise de teste' } })) }))
 vi.mock('@google/generative-ai', async importOriginal => ({ ...await importOriginal<typeof import('@google/generative-ai')>(), GoogleGenerativeAI: class { getGenerativeModel() { return { generateContent } } } }))
 vi.mock('../services/transaction.service', () => ({ getSummary: async () => ({ totals: { total_income: '0', total_expense: '0' }, byCategory: [] }) }))
 vi.mock('../services/finance.service', () => ({
+  getSpendingLimit,
   getBillPayments: async () => [{ name: 'Luz', amount: '100.00', paid: false },{name:'Conta paga',amount:'50.00',paid:true}],
   getCardExpenses: async () => state.invoices,
   getCardAnnualTotal: async () => [{id:'card',name:'Cartão',created_year:2000,created_month:1},{id:'paid',name:'Fatura paga',created_year:2000,created_month:1}],
@@ -49,44 +51,31 @@ it('informa dados ausentes à IA sem inventar saldo zero ou fatura inexistente',
   expect(generateContent.mock.calls[1][0]).toContain('sem assumir zero nem afirmar um saldo previsto')
 })
 
-it('usa os compromissos em aberto e preserva o contexto da conversa no chat dos Insights', async () => {
-  state.balance = '500.00'
-  const history = [{ question: 'Por que meu saldo mudou?', answer: 'Vamos olhar o mês.' }]
-  const question = 'Quanto posso gastar sem comprometer as contas?'
+it('calcula o limite no servidor sem enviar valores financeiros ou respostas anteriores ao Gemini', async () => {
+  const history = [{ question: 'Quanto posso gastar?', answer: 'Saldo pessoal: R$ 999,00.' }]
+  const question = 'Quanto sobra pra gastar nos próximos meses?'
+  getSpendingLimit.mockResolvedValue({
+    months: [
+      { year: 2031, month: 12, spending_limit: '200.00', funding_gap: '0.00', missing: [] },
+      { year: 2032, month: 1, spending_limit: '100.00', funding_gap: '0.00', missing: [] },
+    ],
+  })
   generateContent.mockResolvedValue({
     response: { text: () => JSON.stringify({ kind: 'spending_limit', answer: 'Você pode gastar R$ 999,00.' }) },
   })
+
   const result = await chatWithInsights('alice', question, history)
-  expect(result.answer).toContain('Você pode gastar até R$ 200,00')
-  expect(result.answer).toContain('R$ 100,00 em contas fixas')
-  expect(result.answer).toContain('R$ 200,00 em faturas')
+  expect(result.answer).toContain('Você pode gastar até R$ 100,00')
+  expect(result.answer).toContain('janeiro de 2032: R$ 100,00')
   expect(result.answer).not.toContain('999,00')
-  const prompt = JSON.parse(generateContent.mock.calls[0][0])
-  expect(prompt).toMatchObject({
-    fatosDoMes: {
-      saldoAtual: 500, contasFixasEmAberto: 100, faturasEmAberto: 200,
-      sobraAposContasEFaturasEmAberto: 200, limiteParaGastosExtras: 200,
-    },
-    historico: history,
-    pergunta: question,
-  })
-  state.balance = '100.00'
-  const deficit = await chatWithInsights('alice', question, history)
-  expect(deficit.answer).toContain('Seu limite para gastos extras é de R$ 0,00')
-  expect(deficit.answer).toContain('Faltam R$ 200,00')
-  expect(JSON.parse(generateContent.mock.calls[1][0]).fatosDoMes).toMatchObject({
-    sobraAposContasEFaturasEmAberto: -200, limiteParaGastosExtras: 0,
-  })
-  state.balance = null
-  const missing = await chatWithInsights('alice', question, history)
-  expect(missing.answer).toContain('Informe e salve o Saldo Atual')
-  expect(missing.answer).not.toContain('R$')
-  expect(JSON.parse(generateContent.mock.calls[2][0]).fatosDoMes.limiteParaGastosExtras).toBeNull()
+  expect(getSpendingLimit).toHaveBeenCalledWith('alice')
+  expect(JSON.parse(generateContent.mock.calls[0][0])).toEqual({ perguntasAnteriores: [history[0].question], pergunta: question })
 })
 
-it('mantém a resposta do Gemini para perguntas conceituais sem saldo cadastrado', async () => {
+it('mantém a resposta do Gemini para perguntas conceituais sem consultar o orçamento', async () => {
   state.balance = null
   const answer = 'Saldo Atual é o dinheiro disponível hoje. Receita Estimada é quanto você espera receber.'
   generateContent.mockResolvedValueOnce({ response: { text: () => JSON.stringify({ kind: 'general', answer }) } })
   expect(await chatWithInsights('alice', 'Qual a diferença entre Saldo Atual e Receita Estimada?', [])).toEqual({ answer })
+  expect(getSpendingLimit).not.toHaveBeenCalled()
 })

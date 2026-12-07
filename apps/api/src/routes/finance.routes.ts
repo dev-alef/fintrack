@@ -33,6 +33,7 @@ r.post('/payments/toggle', C.togglePayment)
 r.get('/config', C.getConfig)
 r.post('/config', C.setConfig)
 r.get('/forecast/three-months', C.getThreeMonthForecast)
+r.post('/forecast/spending-limit', C.getSpendingLimit)
 r.get('/annual', C.getAnnual)
 
 // Planejamento do ano inteiro: grava varios meses numa transacao so.

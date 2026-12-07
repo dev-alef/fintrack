@@ -175,3 +175,10 @@ export async function getThreeMonthForecast(req: Request, res: Response) {
   try { res.json(await S.getThreeMonthForecast(uid(req), parsed.data)) }
   catch { res.status(500).json({ error: 'Não foi possível calcular a previsão' }) }
 }
+
+export async function getSpendingLimit(req: Request, res: Response) {
+  const parsed = z.object({ remaining_income: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional() }).strict().safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: 'Informe um valor válido para a receita que falta receber.' }); return }
+  try { res.json(await S.getSpendingLimit(uid(req), parsed.data.remaining_income)) }
+  catch { res.status(500).json({ error: 'Não foi possível calcular o limite de gastos.' }) }
+}
