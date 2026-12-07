@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatWithInsights, generateInsights } from '../services/insights.service'
 
 const state = vi.hoisted(() => ({ balance: '100.00' as string | null, invoices: [{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}] }))
-beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockClear() })
-const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn(async (_prompt: string) => ({ response: { text: () => 'Análise de teste' } })) }))
-vi.mock('@google/generative-ai', () => ({ GoogleGenerativeAI: class { getGenerativeModel() { return { generateContent } } } }))
+beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockReset() })
+const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn(async (_prompt: string) => ({ response: { text: (): string => 'Análise de teste' } })) }))
+vi.mock('@google/generative-ai', async importOriginal => ({ ...await importOriginal<typeof import('@google/generative-ai')>(), GoogleGenerativeAI: class { getGenerativeModel() { return { generateContent } } } }))
 vi.mock('../services/transaction.service', () => ({ getSummary: async () => ({ totals: { total_income: '0', total_expense: '0' }, byCategory: [] }) }))
 vi.mock('../services/finance.service', () => ({
   getBillPayments: async () => [{ name: 'Luz', amount: '100.00', paid: false },{name:'Conta paga',amount:'50.00',paid:true}],
@@ -53,7 +53,14 @@ it('usa os compromissos em aberto e preserva o contexto da conversa no chat dos 
   state.balance = '500.00'
   const history = [{ question: 'Por que meu saldo mudou?', answer: 'Vamos olhar o mês.' }]
   const question = 'Quanto posso gastar sem comprometer as contas?'
-  expect(await chatWithInsights('alice', question, history)).toEqual({ answer: 'Análise de teste' })
+  generateContent.mockResolvedValue({
+    response: { text: () => JSON.stringify({ kind: 'spending_limit', answer: 'Você pode gastar R$ 999,00.' }) },
+  })
+  const result = await chatWithInsights('alice', question, history)
+  expect(result.answer).toContain('Você pode gastar até R$ 200,00')
+  expect(result.answer).toContain('R$ 100,00 em contas fixas')
+  expect(result.answer).toContain('R$ 200,00 em faturas')
+  expect(result.answer).not.toContain('999,00')
   const prompt = JSON.parse(generateContent.mock.calls[0][0])
   expect(prompt).toMatchObject({
     fatosDoMes: {
@@ -64,11 +71,22 @@ it('usa os compromissos em aberto e preserva o contexto da conversa no chat dos 
     pergunta: question,
   })
   state.balance = '100.00'
-  await chatWithInsights('alice', question, history)
+  const deficit = await chatWithInsights('alice', question, history)
+  expect(deficit.answer).toContain('Seu limite para gastos extras é de R$ 0,00')
+  expect(deficit.answer).toContain('Faltam R$ 200,00')
   expect(JSON.parse(generateContent.mock.calls[1][0]).fatosDoMes).toMatchObject({
     sobraAposContasEFaturasEmAberto: -200, limiteParaGastosExtras: 0,
   })
   state.balance = null
-  await chatWithInsights('alice', question, history)
+  const missing = await chatWithInsights('alice', question, history)
+  expect(missing.answer).toContain('Informe e salve o Saldo Atual')
+  expect(missing.answer).not.toContain('R$')
   expect(JSON.parse(generateContent.mock.calls[2][0]).fatosDoMes.limiteParaGastosExtras).toBeNull()
+})
+
+it('mantém a resposta do Gemini para perguntas conceituais sem saldo cadastrado', async () => {
+  state.balance = null
+  const answer = 'Saldo Atual é o dinheiro disponível hoje. Receita Estimada é quanto você espera receber.'
+  generateContent.mockResolvedValueOnce({ response: { text: () => JSON.stringify({ kind: 'general', answer }) } })
+  expect(await chatWithInsights('alice', 'Qual a diferença entre Saldo Atual e Receita Estimada?', [])).toEqual({ answer })
 })
