@@ -233,6 +233,34 @@ describe('Assistente inicial',()=>{
     const other=await request(app).get('/finance/forecast/three-months?month=9&year=2031').set('Cookie',b.cookie);expect(other.body.months.every((m:any)=>m.balance===null)).toBe(true)
     expect((await request(app).get('/finance/forecast/three-months?month=13&year=2031').set('Cookie',a.cookie)).status).toBe(400)
   })
+  it('calcula seis meses para o titular sem chamar o Gemini', async () => {
+    const a = await account()
+    const b = await account()
+    const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))
+    for (let offset = 0; offset < 6; offset++) {
+      const period = new Date(today.getFullYear(), today.getMonth() + offset, 1)
+      const saved = await request(app).post('/finance/config').set('Cookie', a.cookie).send({
+        month: period.getMonth() + 1, year: period.getFullYear(), balance: 1000, estimated_income: 500,
+      })
+      expect(saved.status).toBe(200)
+    }
+    const route = '/finance/forecast/spending-limit'
+    const gemini = vi.spyOn(GoogleGenerativeAI.prototype, 'getGenerativeModel')
+    try {
+      expect((await request(app).post(route).send({})).status).toBe(401)
+      expect((await request(app).post(route).set('Cookie', a.cookie).send({ remaining_income: '-1' })).status).toBe(400)
+      const own = await request(app).post(route).set('Cookie', a.cookie).send({ remaining_income: '50.75' })
+      expect(own.status).toBe(200)
+      expect(own.body.months).toHaveLength(6)
+      expect(own.body.months[0]).toMatchObject({ income: '50.75', spending_limit: '1000.00' })
+      const other = await request(app).post(route).set('Cookie', b.cookie).send({})
+      expect(other.body.months[0]).toMatchObject({ opening_balance: null, spending_limit: null })
+      expect(gemini).not.toHaveBeenCalled()
+    } finally {
+      gemini.mockRestore()
+    }
+  })
+
 })
 
 describe('Extração da IA',()=>{

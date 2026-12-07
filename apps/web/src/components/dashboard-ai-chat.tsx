@@ -4,8 +4,7 @@ import api from "@/services/api"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 
-const EXEMPLO = "Pergunte à IA quanto você pode gastar sem comprometer as contas que você tem que pagar"
-const PERGUNTA = "Quanto posso gastar sem comprometer as contas que tenho que pagar?"
+import { PrivateSpendingLimit } from "@/components/private-spending-limit"
 
 type Turno = { question: string; answer: string }
 
@@ -14,7 +13,6 @@ export function DashboardAiChat() {
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState("")
-  const entrada = useRef<HTMLTextAreaElement>(null)
   const conversa = useRef<HTMLDivElement>(null)
   const emCurso = useRef(false)
 
@@ -52,7 +50,7 @@ export function DashboardAiChat() {
           </span>
           <div>
             <h3 id="dashboard-chat-title" className="text-sm font-semibold text-text">Converse com a IA</h3>
-            <p className="text-xs text-muted">O Gemini usa os dados salvos do mês atual para responder.</p>
+            <p className="text-xs text-muted">O cálculo de gastos fica na Provisão. O texto digitado na conversa é enviado ao Gemini.</p>
           </div>
         </div>
 
@@ -70,18 +68,14 @@ export function DashboardAiChat() {
           ))}
         </div>
 
-        <button type="button" disabled={enviando}
-          className="cursor-pointer rounded-lg border border-border px-2.5 py-1.5 text-left text-xs text-link transition-colors enabled:hover:border-primary enabled:hover:bg-surface-2 disabled:opacity-50 motion-reduce:transition-none"
-          onClick={() => { setTexto(PERGUNTA); entrada.current?.focus() }}>
-          {EXEMPLO}
-        </button>
+        <PrivateSpendingLimit />
 
         <form onSubmit={enviar} className="flex flex-wrap items-end gap-2">
           <label htmlFor="dashboard-chat-question" className="sr-only">Sua pergunta para a IA</label>
           <textarea
-            ref={entrada} id="dashboard-chat-question" rows={2} maxLength={1000} value={texto} readOnly={enviando}
+            id="dashboard-chat-question" rows={2} maxLength={1000} value={texto} readOnly={enviando}
             onChange={event => setTexto(event.target.value)}
-            placeholder="Digite sua pergunta"
+            placeholder="Digite sua pergunta sem incluir dados financeiros"
             className="min-h-12 min-w-0 flex-1 resize-y rounded-lg border border-border bg-field px-3 py-2 text-sm text-text placeholder:text-muted"
           />
           <Button type="submit" className="gap-2" disabled={enviando || !texto.trim()}>

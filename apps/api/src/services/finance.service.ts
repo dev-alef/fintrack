@@ -1,4 +1,4 @@
-import { projectThreeMonths, type ForecastSnapshot } from './three-month-forecast'
+import { projectSpendingLimit, projectThreeMonths, type ForecastSnapshot } from './three-month-forecast'
 import type { PoolClient } from 'pg'
 import pool, { query } from '../db/client'
 import { projectCardPayoff, type Period } from './payoff-projection'
@@ -365,4 +365,13 @@ export async function getCardPayoffProjection(userId: string, start: Period) {
 }
 export async function getThreeMonthForecast(userId: string, start: Period) {
   return projectThreeMonths(await getFinanceSnapshot(userId), start)
+}
+
+export async function getSpendingLimit(userId: string, remainingIncome?: string) {
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric',
+  }).formatToParts(new Date())
+  const year = Number(parts.find(part => part.type === 'year')?.value)
+  const month = Number(parts.find(part => part.type === 'month')?.value)
+  return projectSpendingLimit(await getFinanceSnapshot(userId), { year, month }, remainingIncome)
 }
