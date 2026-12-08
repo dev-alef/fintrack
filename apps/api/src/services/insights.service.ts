@@ -167,12 +167,17 @@ async function spendingLimitReply(userId: string) {
     const label = new Date(row.year, row.month - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
     if (row.balance == null) return `${label}: planejamento incompleto`
     const balance = Number(row.balance)
-    return `${label}: ${balance < 0 ? `faltam ${currency.format(-balance)}` : currency.format(balance)}`
+    const projected = balance < 0 ? `faltam ${currency.format(-balance)}` : currency.format(balance)
+    const limit = row.month_end_spending_limit == null ? 'indisponível' : currency.format(Number(row.month_end_spending_limit))
+    return `${label}: ${projected} de saldo previsto. Limite de gasto no fim do mês: ${limit}.`
   })
-  const note = last.missing.length
+  const today = last.spending_limit == null
+    ? 'Limite para gastar hoje indisponível até completar o planejamento.'
+    : `Limite para gastar hoje com as contas reservadas até o fim da projeção: ${currency.format(Number(last.spending_limit))}.`
+  const missing = last.missing.length
     ? `\n\nDados a preencher: ${last.missing.map(item => `${item.month}/${item.year} (${item.fields.join(', ')})`).join('; ')}.`
-    : last.spending_limit == null ? '' : `\n\nPara um gasto feito hoje, reservando as contas dos seis meses antes dos recebimentos, o limite conservador é ${currency.format(Number(last.spending_limit))}.`
-  return `Sobra prevista no fim de cada mês, após a receita e as contas e faturas em aberto:\n${lines.join('\n')}${note}\n\nOs valores carregam o saldo anterior e não devem ser somados. Confira os vencimentos antes de gastar. O cálculo é privado. Para incluir o que ainda vai receber neste mês, use Calcular quanto posso gastar.`
+    : ''
+  return `${today}\n\nSaldo previsto e limite de gasto de cada mês:\n${lines.join('\n')}${missing}\n\nO limite de fim de mês vale depois dos recebimentos e pagamentos daquele mês. Cada limite considera um único gasto e reserva as contas dos meses seguintes antes das receitas previstas. O cálculo é privado. Para incluir o que ainda vai receber neste mês, use Calcular quanto posso gastar.`
 }
 
 export async function chatWithInsights(userId: string, question: string, history: { question: string; answer: string }[]) {
