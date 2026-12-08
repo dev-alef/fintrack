@@ -4,9 +4,9 @@ type Config = Period & { balance: string | null }
 type Expense = Period & { card_id: string; amount: string; paid: boolean | null }
 export type PayoffSnapshot = {
   configs: Config[]
-  cards: { id: string; name: string; created_year: number | null; created_month: number | null }[]
+  cards: { id: string; name: string; created_year: number | null; created_month: number | null; due_day?: number | null }[]
   expenses: Expense[]
-  fixed_bills: { id: string; amount: string }[]
+  fixed_bills: { id: string; amount: string; due_day?: number | null }[]
   bill_payments: (Period & { bill_id: string; paid: boolean | null })[]
 }
 const index = (p: Period) => p.year * 12 + p.month - 1

@@ -14,10 +14,12 @@ export const users = pgTable("users", {
 	password: varchar({ length: 255 }),
 	emailVerified: boolean("emailVerified").default(false).notNull(),
 	image: text(),
+	salaryDay: integer("salary_day"),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow(),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow(),
 }, (table) => [
 	unique("users_email_key").on(table.email),
+	check("users_salary_day_check", sql`salary_day BETWEEN 1 AND 31`),
 ]);
 
 export const categories = pgTable("categories", {

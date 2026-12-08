@@ -176,9 +176,22 @@ export async function getThreeMonthForecast(req: Request, res: Response) {
   catch { res.status(500).json({ error: 'Não foi possível calcular a previsão' }) }
 }
 
+const monthDay = z.number().int().min(1).max(31)
+const spendingRequest = z.object({
+  remaining_income: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional(),
+  salary_day: monthDay.nullable().optional(),
+  remaining_income_day: monthDay.optional(),
+}).strict()
+
+export async function getSalaryDay(req: Request, res: Response) {
+  try { res.json({ salary_day: await S.getSalaryDay(uid(req)) }) }
+  catch { res.status(500).json({ error: 'Não foi possível carregar o dia do salário.' }) }
+}
+
 export async function getSpendingLimit(req: Request, res: Response) {
-  const parsed = z.object({ remaining_income: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional() }).strict().safeParse(req.body)
-  if (!parsed.success) { res.status(400).json({ error: 'Informe um valor válido para a receita que falta receber.' }); return }
-  try { res.json(await S.getSpendingLimit(uid(req), parsed.data.remaining_income)) }
+  const parsed = spendingRequest.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: 'Confira o valor e os dias de recebimento.' }); return }
+  const { remaining_income, salary_day, remaining_income_day } = parsed.data
+  try { res.json(await S.getSpendingLimit(uid(req), remaining_income, { salaryDay: salary_day, remainingIncomeDay: remaining_income_day })) }
   catch { res.status(500).json({ error: 'Não foi possível calcular o limite de gastos.' }) }
 }

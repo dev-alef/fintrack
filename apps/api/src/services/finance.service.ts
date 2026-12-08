@@ -102,17 +102,19 @@ export async function getCardPayoffMonths(userId: string) {
 async function getFinanceSnapshot(userId: string) {
   const result = await query(
     `SELECT
+       (SELECT salary_day FROM users WHERE id = $1) AS salary_day,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('year', year, 'month', month,
          'balance', balance::text, 'estimated_income', estimated_income::text))
          FROM monthly_config WHERE user_id = $1), '[]'::jsonb) AS configs,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name,
+         'due_day', due_day,
          'created_year', extract(year from created_at)::int, 'created_month', extract(month from created_at)::int))
          FROM credit_cards WHERE user_id = $1), '[]'::jsonb) AS cards,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('year', ce.year, 'month', ce.month,
          'card_id', ce.card_id, 'amount', ce.amount::text, 'paid', ce.paid))
          FROM card_expenses ce JOIN credit_cards cc ON cc.id = ce.card_id
          WHERE ce.user_id = $1 AND cc.user_id = $1), '[]'::jsonb) AS expenses,
-       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'amount', amount::text))
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'amount', amount::text, 'due_day', due_day))
          FROM fixed_bills WHERE user_id = $1 AND active = TRUE), '[]'::jsonb) AS fixed_bills,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('bill_id', bp.bill_id, 'year', bp.year, 'month', bp.month, 'paid', bp.paid))
          FROM bill_payments bp JOIN fixed_bills fb ON fb.id = bp.bill_id
@@ -367,11 +369,25 @@ export async function getThreeMonthForecast(userId: string, start: Period) {
   return projectThreeMonths(await getFinanceSnapshot(userId), start)
 }
 
-export async function getSpendingLimit(userId: string, remainingIncome?: string) {
+export async function getSalaryDay(userId: string) {
+  const result = await query('SELECT salary_day FROM users WHERE id = $1', [userId])
+  return result.rows[0]?.salary_day ?? null
+}
+
+export async function getSpendingLimit(userId: string, remainingIncome?: string, options: { salaryDay?: number | null; remainingIncomeDay?: number } = {}) {
   const parts = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric',
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric', day: 'numeric',
   }).formatToParts(new Date())
   const year = Number(parts.find(part => part.type === 'year')?.value)
   const month = Number(parts.find(part => part.type === 'month')?.value)
-  return projectSpendingLimit(await getFinanceSnapshot(userId), { year, month }, remainingIncome)
+  const day = Number(parts.find(part => part.type === 'day')?.value)
+  const snapshot = await getFinanceSnapshot(userId)
+  const salaryDay = options.salaryDay === undefined ? snapshot.salary_day : options.salaryDay
+  const result = projectSpendingLimit(snapshot, { year, month }, remainingIncome, {
+    day, salaryDay, remainingIncomeDay: options.remainingIncomeDay,
+  })
+  if (options.salaryDay !== undefined) {
+    await query('UPDATE users SET salary_day = $2 WHERE id = $1', [userId, options.salaryDay])
+  }
+  return result
 }
