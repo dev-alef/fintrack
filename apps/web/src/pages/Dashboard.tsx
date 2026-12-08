@@ -292,7 +292,7 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
         </div>
       </div>
 
-      <DashboardAiChat />
+      <DashboardAiChat userId={userId} />
 
       {hasCriticalError && (
         <Card className="border-danger/30 bg-danger/10">

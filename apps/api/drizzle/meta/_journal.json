@@ -64,6 +64,13 @@
       "when": 1792430000000,
       "tag": "0008_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796741097396,
+      "tag": "0009_salary_day",
+      "breakpoints": true
     }
   ]
 }

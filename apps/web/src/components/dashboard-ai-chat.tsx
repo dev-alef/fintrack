@@ -8,7 +8,7 @@ import { PrivateSpendingLimit } from "@/components/private-spending-limit"
 
 type Turno = { question: string; answer: string }
 
-export function DashboardAiChat() {
+export function DashboardAiChat({ userId }: { userId: string }) {
   const [texto, setTexto] = useState("")
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [enviando, setEnviando] = useState(false)
@@ -68,7 +68,7 @@ export function DashboardAiChat() {
           ))}
         </div>
 
-        <PrivateSpendingLimit />
+        <PrivateSpendingLimit userId={userId} />
 
         <form onSubmit={enviar} className="flex flex-wrap items-end gap-2">
           <label htmlFor="dashboard-chat-question" className="sr-only">Sua pergunta para a IA</label>

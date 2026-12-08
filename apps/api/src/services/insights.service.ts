@@ -177,7 +177,7 @@ async function spendingLimitReply(userId: string) {
   const missing = last.missing.length
     ? `\n\nDados a preencher: ${last.missing.map(item => `${item.month}/${item.year} (${item.fields.join(', ')})`).join('; ')}.`
     : ''
-  return `${today}\n\nSaldo previsto e limite de gasto de cada mês:\n${lines.join('\n')}${missing}\n\nO limite de fim de mês vale depois dos recebimentos e pagamentos daquele mês. Cada limite considera um único gasto e reserva as contas dos meses seguintes antes das receitas previstas. O cálculo é privado. Para incluir o que ainda vai receber neste mês, use Calcular quanto posso gastar.`
+  return `${today}\n\nSaldo previsto e limite de gasto de cada mês:\n${lines.join('\n')}${missing}\n\nO limite de fim de mês vale depois dos recebimentos e pagamentos daquele mês. Cada limite considera um único gasto e preserva o saldo nas datas previstas. Se o dia do salário estiver em branco, a receita entra no fim do mês. O cálculo é privado. Para incluir o que ainda vai receber neste mês, use Calcular quanto posso gastar.`
 }
 
 export async function chatWithInsights(userId: string, question: string, history: { question: string; answer: string }[]) {

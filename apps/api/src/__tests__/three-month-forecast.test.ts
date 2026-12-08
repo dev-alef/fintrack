@@ -75,6 +75,41 @@ describe('Limite privado para gastos hoje', () => {
     expect(months.at(-1)?.spending_limit).toBe('0.00')
   })
 
+  it('libera margem quando o salário entra antes das contas e faturas', () => {
+    const data = plan()
+    data.fixed_bills[0].due_day = 15
+    data.cards[0].due_day = 20
+    data.expenses = [{ ...periods[1], card_id: 'a', amount: '1000.00', paid: false }]
+    const early = projectSpendingLimit(data, start, '0', { salaryDay: 5, day: 8 })
+    const late = projectSpendingLimit(data, start, '0', { salaryDay: 20, day: 8 })
+
+    expect(early.months[5].spending_limit).toBe('200.00')
+    expect(early.months[0].month_end_spending_limit).toBe('200.00')
+    expect(late.months[5]).toMatchObject({ spending_limit: '0.00', funding_gap: '200.00' })
+    expect(early.months[1].days).toEqual([
+      { date: '2032-01-05', income: '400.00', fixed_bills: '0.00', card_expenses: '0.00', balance_before_receipt: '1000.00', balance: '1400.00' },
+      { date: '2032-01-15', income: '0.00', fixed_bills: '200.00', card_expenses: '0.00', balance_before_receipt: '1200.00', balance: '1200.00' },
+      { date: '2032-01-20', income: '0.00', fixed_bills: '0.00', card_expenses: '1000.00', balance_before_receipt: '200.00', balance: '200.00' },
+    ])
+    expect(late.months[1].days.at(-1)).toMatchObject({ balance_before_receipt: '-200.00', balance: '200.00' })
+  })
+
+  it('reserva vencimentos passados hoje, ajusta o dia 31 e usa somente a receita ainda a receber no mês atual', () => {
+    const data = plan()
+    data.bill_payments = []
+    data.fixed_bills[0].due_day = 2
+    data.cards[0].due_day = 31
+    const timed = projectSpendingLimit(data, start, '50.75', { salaryDay: 31, day: 8, remainingIncomeDay: 18 })
+
+    expect(timed.months[0].days).toEqual([
+      { date: '2031-12-08', income: '0.00', fixed_bills: '200.00', card_expenses: '0.00', balance_before_receipt: '800.00', balance: '800.00' },
+      { date: '2031-12-18', income: '50.75', fixed_bills: '0.00', card_expenses: '0.00', balance_before_receipt: '800.00', balance: '850.75' },
+    ])
+    expect(timed.months[2].days.at(-1)).toMatchObject({ date: '2032-02-29', card_expenses: '500.20', income: '400.00' })
+    const fallback = projectSpendingLimit(data, start, '50.75', { salaryDay: 5, day: 8 })
+    expect(fallback.months[0].days.at(-1)).toMatchObject({ date: '2031-12-31', income: '50.75' })
+  })
+
   it('separa déficit de receita ausente e respeita receita estimada de zero', () => {
     const data = plan()
     data.configs[2].estimated_income = '0.00'

@@ -1,8 +1,18 @@
 import { useState, type FormEvent } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ShieldCheck } from "lucide-react"
 import api from "@/services/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+
+type CashDay = {
+  date: string
+  income: string
+  fixed_bills: string
+  card_expenses: string
+  balance: string | null
+  balance_before_receipt: string | null
+}
 
 type Month = {
   year: number
@@ -11,6 +21,7 @@ type Month = {
   spending_limit: string | null
   funding_gap: string | null
   month_end_spending_limit?: string | null
+  days?: CashDay[]
   missing: { year: number; month: number; fields: string[] }[]
 }
 
@@ -19,12 +30,28 @@ const fmt = (value: string) => money.format(Number(value))
 const monthLabel = ({ year, month }: Pick<Month, "year" | "month">) =>
   new Date(year, month - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
 
-export function PrivateSpendingLimit() {
+const dateLabel = (date: string) => date.split("-").reverse().join("/")
+
+export function PrivateSpendingLimit({ userId }: { userId: string }) {
+  const [open, setOpen] = useState(false)
   const [income, setIncome] = useState("")
+  const [salaryDay, setSalaryDay] = useState<string | null>(null)
+  const [remainingIncomeDay, setRemainingIncomeDay] = useState("")
+  const [detailMonth, setDetailMonth] = useState(0)
+  const queryClient = useQueryClient()
+  const salaryKey = ["spending-salary-day", userId]
+  const salarySettings = useQuery({
+    queryKey: salaryKey,
+    queryFn: () => api.get<{ salary_day: number | null }>("/finance/forecast/salary-day").then(response => response.data),
+    enabled: open,
+    retry: false,
+  })
+  const savedSalaryDay = salaryDay ?? String(salarySettings.data?.salary_day ?? "")
   const [months, setMonths] = useState<Month[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const last = months.at(-1)
+  const dailyFlow = months[detailMonth]?.days
 
   async function calculate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -33,9 +60,16 @@ export function PrivateSpendingLimit() {
     setError("")
     setMonths([])
     try {
-      const { data } = await api.post<{ months: Month[] }>("/finance/forecast/spending-limit", {
+      const { data } = await api.post<{ months: Month[]; salary_day?: number | null }>("/finance/forecast/spending-limit", {
         ...(income !== "" && { remaining_income: income }),
+        ...(salaryDay != null && { salary_day: salaryDay === "" ? null : Number(salaryDay) }),
+        ...(Number(income) > 0 && remainingIncomeDay !== "" && { remaining_income_day: Number(remainingIncomeDay) }),
       })
+      if (data.salary_day !== undefined) {
+        queryClient.setQueryData(salaryKey, { salary_day: data.salary_day })
+        setSalaryDay(null)
+      }
+      setDetailMonth(0)
       setMonths(data.months)
     } catch {
       setError("Não foi possível calcular. Tente novamente.")
@@ -45,7 +79,7 @@ export function PrivateSpendingLimit() {
   }
 
   return (
-    <details className="rounded-lg border border-border bg-bg px-3 py-2 text-sm">
+    <details className="rounded-lg border border-border bg-bg px-3 py-2 text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer font-semibold text-link">Calcular quanto posso gastar</summary>
       <div className="mt-3 space-y-3">
         <p className="flex items-start gap-2 text-xs text-muted">
@@ -53,6 +87,12 @@ export function PrivateSpendingLimit() {
           A Provisão faz este cálculo sem enviar seus valores financeiros ao Gemini.
         </p>
         <form onSubmit={calculate} className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1 basis-36">
+            <label htmlFor="spending-salary-day" className="mb-1 block text-xs text-text">Dia mensal do salário</label>
+            <Input id="spending-salary-day" type="number" inputMode="numeric" min="1" max="31" step="1"
+              value={savedSalaryDay} disabled={loading || salarySettings.isLoading} placeholder="Ex.: 10"
+              onChange={event => { setSalaryDay(event.target.value); setMonths([]) }} />
+          </div>
           <div className="min-w-0 flex-1 basis-56">
             <label htmlFor="spending-remaining-income" className="mb-1 block text-xs text-text">
               Receita que ainda vou receber neste mês (opcional)
@@ -61,10 +101,18 @@ export function PrivateSpendingLimit() {
               step="0.01" value={income} disabled={loading} placeholder="R$ 0,00"
               onChange={event => { setIncome(event.target.value); setMonths([]) }} />
           </div>
-          <Button type="submit" disabled={loading}>{loading ? "Calculando…" : "Calcular limite"}</Button>
+          {Number(income) > 0 && (
+            <div className="min-w-0 flex-1 basis-40">
+              <label htmlFor="spending-remaining-day" className="mb-1 block text-xs text-text">Dia de receber neste mês (opcional)</label>
+              <Input id="spending-remaining-day" type="number" inputMode="numeric" min="1" max="31" step="1"
+                value={remainingIncomeDay} disabled={loading} placeholder="Dia do salário"
+                onChange={event => { setRemainingIncomeDay(event.target.value); setMonths([]) }} />
+            </div>
+          )}
+          <Button type="submit" disabled={loading || salarySettings.isLoading}>{loading ? "Calculando…" : "Calcular limite"}</Button>
         </form>
         <p className="text-xs text-muted">
-          Informe apenas o que ainda falta receber neste mês. Para os meses seguintes, a Provisão usa as receitas estimadas salvas no planejamento.
+          O dia mensal do salário fica salvo ao calcular. Se deixar em branco, a receita entra no fim do mês. Neste mês, informe somente o que ainda falta receber. Se a data informada já passou, a Provisão conta o valor no fim do mês.
         </p>
         {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         {last && (
@@ -79,7 +127,7 @@ export function PrivateSpendingLimit() {
               </div>
             )}
             {last.funding_gap != null && Number(last.funding_gap) > 0 && (
-              <p className="text-xs text-warning">Pode faltar até {fmt(last.funding_gap)} se as contas vencerem antes da receita.</p>
+              <p className="text-xs text-warning">Pelas datas previstas, pode faltar até {fmt(last.funding_gap)} no período.</p>
             )}
             <table className="w-full table-fixed border-collapse text-xs">
               <thead className="border-b border-border text-muted">
@@ -113,7 +161,38 @@ export function PrivateSpendingLimit() {
                 ))}
               </ul>
             )}
-            <p className="text-xs text-muted">O limite de cada mês vale depois de receber e pagar as contas daquele mês. Ele preserva as contas dos meses seguintes, reservadas antes dos recebimentos previstos. Os limites são alternativas para um único gasto. Se gastar, atualize o Saldo Atual e recalcule.</p>
+            <p className="text-xs text-muted">Os limites são alternativas para um único gasto. O cálculo considera os vencimentos cadastrados. Contas sem data ficam no início do período. Quando entrada e saída caem no mesmo dia, as contas entram primeiro.</p>
+            {dailyFlow && (
+              <details className="rounded-md border border-border p-2">
+                <summary className="cursor-pointer text-xs font-semibold text-link">Ver fluxo por data</summary>
+                <label className="my-2 flex w-fit items-center gap-2 text-xs text-muted">
+                  Mês do fluxo
+                  <select className="rounded-md border border-border bg-field p-1 text-text"
+                    value={detailMonth} onChange={event => setDetailMonth(Number(event.target.value))}>
+                    {months.map((row, index) => <option key={`${row.year}-${row.month}`} value={index}>{monthLabel(row)}</option>)}
+                  </select>
+                </label>
+                <ul className="divide-y divide-border text-xs">
+                  {dailyFlow.map(day => (
+                    <li key={day.date} className="space-y-1 py-2">
+                      <div className="flex flex-wrap justify-between gap-1">
+                        <span className="font-medium">{dateLabel(day.date)}</span>
+                        <span className="tabular-nums">Saldo após movimentos: {day.balance == null ? "Incompleto" : fmt(day.balance)}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 text-muted">
+                        {Number(day.income) !== 0 && <span>Receita: {fmt(day.income)}</span>}
+                        {Number(day.fixed_bills) !== 0 && <span>Contas fixas: {fmt(day.fixed_bills)}</span>}
+                        {Number(day.card_expenses) !== 0 && <span>Faturas: {fmt(day.card_expenses)}</span>}
+                      </div>
+                      {Number(day.income) > 0 && day.balance_before_receipt != null && Number(day.balance_before_receipt) < 0 && (
+                        <p className="text-warning">Faltam {money.format(-Number(day.balance_before_receipt))} antes da receita deste dia.</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {dailyFlow.length === 0 && <p className="text-xs text-muted">Sem entradas ou saídas previstas neste mês.</p>}
+              </details>
+            )}
           </div>
         )}
       </div>
