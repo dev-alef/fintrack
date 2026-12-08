@@ -10,6 +10,7 @@ type Month = {
   balance: string | null
   spending_limit: string | null
   funding_gap: string | null
+  month_end_spending_limit?: string | null
   missing: { year: number; month: number; fields: string[] }[]
 }
 
@@ -68,21 +69,43 @@ export function PrivateSpendingLimit() {
         {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         {last && (
           <div className="space-y-2 border-t border-border pt-3" aria-live="polite">
-            <h4 className="text-sm font-semibold text-text">Sobra prevista mês a mês</h4>
-            <p className="text-xs text-muted">Saldo anterior + receita do mês − contas e faturas em aberto.</p>
-            <dl className="divide-y divide-border rounded-md border border-border bg-surface px-3 text-xs">
-              {months.map(row => {
-                const deficit = row.balance != null && Number(row.balance) < 0
-                const value = row.balance == null ? "Incompleto"
-                  : deficit ? `Faltam ${money.format(-Number(row.balance))}` : fmt(row.balance)
-                return (
-                  <div className="flex items-center justify-between gap-3 py-2" key={`${row.year}-${row.month}`}>
-                    <dt className="first-letter:uppercase">{monthLabel(row)}</dt>
-                    <dd className={`text-right font-semibold tabular-nums ${deficit ? "text-expense" : ""}`}>{value}</dd>
-                  </div>
-                )
-              })}
-            </dl>
+            <h4 className="text-sm font-semibold text-text">Quanto posso gastar hoje?</h4>
+            {last.spending_limit == null ? (
+              <p className="text-sm font-semibold text-warning">Complete o planejamento para calcular o limite.</p>
+            ) : (
+              <div>
+                <p className="text-xl font-bold text-text">{fmt(last.spending_limit)}</p>
+                <p className="text-xs text-muted">Contas reservadas até {monthLabel(last)}</p>
+              </div>
+            )}
+            {last.funding_gap != null && Number(last.funding_gap) > 0 && (
+              <p className="text-xs text-warning">Pode faltar até {fmt(last.funding_gap)} se as contas vencerem antes da receita.</p>
+            )}
+            <table className="w-full table-fixed border-collapse text-xs">
+              <thead className="border-b border-border text-muted">
+                <tr>
+                  <th scope="col" className="py-2 text-left font-medium">Mês</th>
+                  <th scope="col" className="py-2 pl-1 text-right font-medium">Saldo previsto</th>
+                  <th scope="col" className="py-2 pl-1 text-right font-medium">Limite de gasto no fim do mês</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {months.map(row => {
+                  const deficit = row.balance != null && Number(row.balance) < 0
+                  const value = row.balance == null ? "Incompleto"
+                    : deficit ? `Faltam ${money.format(-Number(row.balance))}` : fmt(row.balance)
+                  return (
+                    <tr key={`${row.year}-${row.month}`}>
+                      <th scope="row" className="py-2 pr-1 text-left font-normal first-letter:uppercase">{monthLabel(row)}</th>
+                      <td className={`break-words py-2 pl-1 text-right tabular-nums ${deficit ? "text-expense" : "text-muted"}`}>{value}</td>
+                      <td className="break-words py-2 pl-1 text-right font-semibold tabular-nums">
+                        {row.month_end_spending_limit == null ? "Indisponível" : fmt(row.month_end_spending_limit)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
             {last.missing.length > 0 && (
               <ul className="space-y-1 text-xs text-muted">
                 {last.missing.map(item => (
@@ -90,18 +113,7 @@ export function PrivateSpendingLimit() {
                 ))}
               </ul>
             )}
-            <p className="text-xs text-muted">Cada mês carrega a sobra do anterior. Se você gastar parte dela, o saldo dos próximos meses diminui.</p>
-            <details className="rounded-md border border-border px-3 py-2 text-xs">
-              <summary className="cursor-pointer font-semibold text-link">E se eu gastar hoje?</summary>
-              <p className="mt-2 text-muted">
-                {last.spending_limit == null
-                  ? "Complete o planejamento para calcular o limite de hoje até o fim do período."
-                  : <>Limite conservador até {monthLabel(last)} · <strong className="text-text">{fmt(last.spending_limit)}</strong>. Ele reserva as contas antes do recebimento da receita de cada mês.</>}
-              </p>
-              {last.funding_gap != null && Number(last.funding_gap) > 0 && (
-                <p className="mt-1 text-warning">Pode faltar até {fmt(last.funding_gap)} se as contas vencerem antes da receita.</p>
-              )}
-            </details>
+            <p className="text-xs text-muted">O limite de cada mês vale depois de receber e pagar as contas daquele mês. Ele preserva as contas dos meses seguintes, reservadas antes dos recebimentos previstos. Os limites são alternativas para um único gasto. Se gastar, atualize o Saldo Atual e recalcule.</p>
           </div>
         )}
       </div>

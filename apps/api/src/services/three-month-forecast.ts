@@ -47,18 +47,34 @@ export function projectThreeMonths(data: ForecastSnapshot, start: Period) {
 /** Reserve each month's commitments before counting income with an unknown receipt date. */
 export function projectSpendingLimit(data: ForecastSnapshot, start: Period, remainingIncome = '0') {
   const result = projectMonths(data, start, 5, remainingIncome)
+  const beforeIncome = result.months.map(row => row.opening_balance == null
+    ? null : cents(row.opening_balance) - cents(row.fixed_bills) - cents(row.card_expenses))
+  const limit = (value: bigint | null) => value == null ? null : money(value < 0n ? 0n : value)
   let minimum: bigint | null = result.current_balance == null ? null : cents(result.current_balance)
-  const months = result.months.map(row => {
-    if (row.opening_balance == null || row.balance == null) minimum = null
-    else if (minimum != null) {
-      const beforeIncome = cents(row.opening_balance) - cents(row.fixed_bills) - cents(row.card_expenses)
-      if (beforeIncome < minimum) minimum = beforeIncome
-    }
+  const months = result.months.map((row, i) => {
+    const before = beforeIncome[i]
+    if (before == null || row.balance == null) minimum = null
+    else if (minimum != null && before < minimum) minimum = before
     return {
       ...row,
-      spending_limit: minimum == null ? null : money(minimum < 0n ? 0n : minimum),
+      spending_limit: limit(minimum),
       funding_gap: minimum == null ? null : money(minimum < 0n ? -minimum : 0n),
+      month_end_spending_limit: null as string | null,
     }
   })
+
+  // A purchase at month end reduces every later balance. Keep enough cash
+  // for the lowest point after the purchase, before each future receipt.
+  const lastBalance = months.at(-1)?.balance
+  let futureMinimum = lastBalance == null ? null : cents(lastBalance)
+  for (let i = months.length - 1; i >= 0 && futureMinimum != null; i--) {
+    const row = months[i]
+    const before = beforeIncome[i]
+    if (row.balance == null || before == null) break
+    const closing = cents(row.balance)
+    if (closing < futureMinimum) futureMinimum = closing
+    row.month_end_spending_limit = limit(futureMinimum)
+    if (before < futureMinimum) futureMinimum = before
+  }
   return { start, months }
 }

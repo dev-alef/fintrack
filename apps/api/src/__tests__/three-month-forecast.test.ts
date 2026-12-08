@@ -61,6 +61,18 @@ describe('Limite privado para gastos hoje', () => {
     expect(result.months[0]).toMatchObject({ income: '0.00', fixed_bills: '0.00', card_expenses: '0.00', balance: '1000.00' })
     expect(result.months[5]).toMatchObject({ year: 2032, month: 5, spending_limit: '299.50' })
     expect(projectSpendingLimit(plan(), start, '250.20').months[5].spending_limit).toBe('549.70')
+    expect(result.months.map(row => row.month_end_spending_limit)).toEqual([
+      '299.50', '299.50', '499.50', '699.50', '899.50', '1299.50',
+    ])
+  })
+
+  it('protege janeiro quando a estimativa de dezembro deixa uma sobra maior que o limite de gasto', () => {
+    const data = plan()
+    data.expenses[1].amount = '1000.00'
+    const { months } = projectSpendingLimit(data, start)
+    expect(months[0]).toMatchObject({ balance: '1000.00', month_end_spending_limit: '0.00' })
+    expect(months[1]).toMatchObject({ balance: '200.00', month_end_spending_limit: '0.00' })
+    expect(months.at(-1)?.spending_limit).toBe('0.00')
   })
 
   it('separa déficit de receita ausente e respeita receita estimada de zero', () => {
@@ -72,6 +84,7 @@ describe('Limite privado para gastos hoje', () => {
     data.configs[3].estimated_income = null
     const incomplete = projectSpendingLimit(data, start)
     expect(incomplete.months[2].spending_limit).toBe('0.00')
+    expect(incomplete.months[0].month_end_spending_limit).toBeNull()
     expect(incomplete.months[5]).toMatchObject({
       spending_limit: null, missing: [{ year: 2032, month: 3, fields: ['Receita estimada'] }],
     })

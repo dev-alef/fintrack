@@ -56,7 +56,7 @@ it('calcula o limite no servidor sem enviar valores financeiros ou respostas ant
   const question = 'Quanto sobra pra gastar nos próximos meses?'
   getSpendingLimit.mockResolvedValue({
     months: [
-      { year: 2031, month: 12, balance: '2846.00', spending_limit: '2846.00', funding_gap: '0.00', missing: [] },
+      { year: 2031, month: 12, balance: '2846.00', month_end_spending_limit: '0.00', spending_limit: '2846.00', funding_gap: '0.00', missing: [] },
       { year: 2032, month: 1, balance: '825.40', spending_limit: '0.00', funding_gap: '2174.60', missing: [] },
       { year: 2032, month: 2, balance: '-50.10', spending_limit: '0.00', funding_gap: '2174.60', missing: [] },
       { year: 2032, month: 3, balance: null, spending_limit: null, funding_gap: null, missing: [{ month: 3, year: 2032, fields: ['Receita estimada'] }] },
@@ -67,7 +67,7 @@ it('calcula o limite no servidor sem enviar valores financeiros ou respostas ant
   })
 
   const result = await chatWithInsights('alice', question, history)
-  expect(result.answer).toContain('dezembro de 2031: R$ 2.846,00')
+  expect(result.answer).toContain('dezembro de 2031: R$ 2.846,00 de saldo previsto. Limite de gasto no fim do mês: R$ 0,00.')
   expect(result.answer).toContain('janeiro de 2032: R$ 825,40')
   expect(result.answer).toContain('fevereiro de 2032: faltam R$ 50,10')
   expect(result.answer).toContain('março de 2032: planejamento incompleto')
