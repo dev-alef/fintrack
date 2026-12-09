@@ -13,6 +13,14 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import { WealthLocationField, wealthLocationLabel, type WealthLocation } from "@/components/wealth-location-field"
+import { clearInsightsCache } from "@/lib/insights-cache"
+
+type InvestmentLocation = WealthLocation<"goals">
+const emptyInvestment = {
+  type_id: "", name: "", invested_amount: "", current_value: "",
+  monthly_rate: "", target_percent: "", notes: "", wealth_location: "separate" as InvestmentLocation,
+}
 
 const fmt = (v: string | number) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
 const fmtPct = (v: string | number) => `${Number(v).toFixed(2)}%`
@@ -21,7 +29,7 @@ const COLORS = ["#c67139", "#7a8a5e", "#d89a67", "#a8b389", "#8f4d24", "#c3ceac"
 const ICONS = ["📈", "💰", "🏦", "₿", "🏠", "💎", "📊", "🌍"]
 
 interface InvestmentType { id: string; name: string; description?: string; color: string; icon: string; total_invested: string; total_current: string }
-interface Investment { id: string; type_id: string; type_name: string; type_color: string; type_icon: string; name: string; invested_amount: string; current_value: string; monthly_rate: string; target_percent: string; profit: string; return_pct: string; notes?: string }
+interface Investment { id: string; type_id: string; type_name: string; type_color: string; type_icon: string; name: string; invested_amount: string; current_value: string; monthly_rate: string; target_percent: string; profit: string; return_pct: string; notes?: string; wealth_location?: InvestmentLocation }
 
 // Calculadora de juros compostos
 function CompoundCalculator() {
@@ -146,14 +154,17 @@ export default function Investments() {
 
 function InvestmentsPage({ userId }: { userId: string }) {
   const qc = useQueryClient()
-  const inv = (keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+  const inv = (keys: string[]) => {
+    clearInsightsCache()
+    keys.forEach(key => qc.invalidateQueries({ queryKey: [key, userId] }))
+  }
 
   const [showTypeForm, setShowTypeForm] = useState(false)
   const [showInvForm, setShowInvForm] = useState(false)
   const [editingType, setEditingType] = useState<InvestmentType | null>(null)
   const [editingInv, setEditingInv] = useState<Investment | null>(null)
   const [newType, setNewType] = useState({ name: "", description: "", color: "#c67139", icon: "📈" })
-  const [newInv, setNewInv] = useState({ type_id: "", name: "", invested_amount: "", current_value: "", monthly_rate: "", target_percent: "", notes: "" })
+  const [newInv, setNewInv] = useState(emptyInvestment)
 
   const { data: types = [], isLoading: typesLoading, isError: typesError } = useQuery<InvestmentType[]>({ queryKey: ["invTypes", userId], queryFn: () => api.get("/investments/types").then((r) => r.data) })
   const { data: investments = [], isLoading: invLoading, isError: invError } = useQuery<Investment[]>({ queryKey: ["investments", userId], queryFn: () => api.get("/investments").then((r) => r.data) })
@@ -167,8 +178,8 @@ function InvestmentsPage({ userId }: { userId: string }) {
   const createType = useMutation({ mutationFn: (d: unknown) => api.post("/investments/types", d), onSuccess: () => { inv(["invTypes", "portfolio"]); setShowTypeForm(false); setNewType({ name: "", description: "", color: "#c67139", icon: "📈" }) } })
   const updateType = useMutation({ mutationFn: ({ id, ...d }: { id: string; name?: string; description?: string; color?: string; icon?: string }) => api.put(`/investments/types/${id}`, d), onSuccess: () => { inv(["invTypes", "portfolio", "investments"]); setEditingType(null) } })
   const deleteType = useMutation({ mutationFn: (id: string) => api.delete(`/investments/types/${id}`), onSuccess: () => inv(["invTypes", "investments", "portfolio"]) })
-  const createInv = useMutation({ mutationFn: (d: unknown) => api.post("/investments", d), onSuccess: () => { inv(["investments", "portfolio", "invTypes"]); setShowInvForm(false); setNewInv({ type_id: "", name: "", invested_amount: "", current_value: "", monthly_rate: "", target_percent: "", notes: "" }) } })
-  const updateInv = useMutation({ mutationFn: ({ id, ...d }: { id: string; name?: string; invested_amount?: number; current_value?: number; monthly_rate?: number; target_percent?: number }) => api.put(`/investments/${id}`, d), onSuccess: () => { inv(["investments", "portfolio", "invTypes"]); setEditingInv(null) } })
+  const createInv = useMutation({ mutationFn: (d: unknown) => api.post("/investments", d), onSuccess: () => { inv(["investments", "portfolio", "invTypes"]); setShowInvForm(false); setNewInv(emptyInvestment) } })
+  const updateInv = useMutation({ mutationFn: ({ id, ...d }: { id: string; name?: string; invested_amount?: number; current_value?: number; monthly_rate?: number; target_percent?: number; wealth_location?: InvestmentLocation }) => api.put(`/investments/${id}`, d), onSuccess: () => { inv(["investments", "portfolio", "invTypes"]); setEditingInv(null) } })
   const deleteInv = useMutation({ mutationFn: (id: string) => api.delete(`/investments/${id}`), onSuccess: () => inv(["investments", "portfolio", "invTypes"]) })
 
   const pieData = portfolio.filter((p) => Number(p.total_current) > 0).map((p) => ({ name: p.type_name, value: Number(p.total_current), color: p.color }))
@@ -390,6 +401,10 @@ function InvestmentsPage({ userId }: { userId: string }) {
         <CardContent className="space-y-4">
           {types.length === 0 && <p className="text-sm text-muted">Crie um tipo de investimento primeiro</p>}
 
+          {(createInv.isError || updateInv.isError) && (
+            <p role="alert" className="text-sm text-danger">Não foi possível salvar o investimento. Tente novamente.</p>
+          )}
+
           {showInvForm && (
             <div className="grid gap-3 rounded-lg border border-border bg-bg p-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="space-y-1.5">
@@ -417,9 +432,12 @@ function InvestmentsPage({ userId }: { userId: string }) {
                 <Label className="text-xs">Observações</Label>
                 <Input value={newInv.notes} onChange={(e) => setNewInv((n) => ({ ...n, notes: e.target.value }))} />
               </div>
+              <WealthLocationField other="goals" value={newInv.wealth_location}
+                onChange={wealth_location => setNewInv(n => ({ ...n, wealth_location }))} />
               <div className="flex items-end gap-2">
                 <Button
                   size="sm"
+                  disabled={createInv.isPending}
                   onClick={() =>
                     createInv.mutate({
                       ...newInv,
@@ -456,9 +474,12 @@ function InvestmentsPage({ userId }: { userId: string }) {
                         <Input value={f.val} onChange={(e) => setEditingInv((ei) => (ei ? { ...ei, [f.key]: e.target.value } : ei))} />
                       </div>
                     ))}
+                    <WealthLocationField other="goals" value={editingInv.wealth_location ?? "separate"}
+                      onChange={wealth_location => setEditingInv(ei => ei ? { ...ei, wealth_location } : ei)} />
                     <div className="flex items-end gap-2">
                       <Button
                         size="sm"
+                        disabled={updateInv.isPending}
                         onClick={() =>
                           updateInv.mutate({
                             id: editingInv.id,
@@ -467,6 +488,7 @@ function InvestmentsPage({ userId }: { userId: string }) {
                             current_value: Number(editingInv.current_value),
                             monthly_rate: Number(editingInv.monthly_rate),
                             target_percent: Number(editingInv.target_percent),
+                            wealth_location: editingInv.wealth_location,
                           })
                         }
                       >
@@ -482,6 +504,7 @@ function InvestmentsPage({ userId }: { userId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-text">{inv.name}</p>
                     <p className="text-xs" style={{ color: inv.type_color }}>{inv.type_name}</p>
+                    <p className="text-xs text-muted">{wealthLocationLabel(inv.wealth_location ?? "separate", "goals")}</p>
                     {inv.notes && <p className="text-xs text-muted">{inv.notes}</p>}
                   </div>
                   <div className="text-right">

@@ -1,5 +1,8 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
 import * as S from '../services/investments.service'
+
+const wealthLocation = z.enum(['separate', 'balance', 'goals']).optional()
 
 const uid = (req: Request) => req.user!.userId
 
@@ -26,15 +29,22 @@ export async function getInvestments(req: Request, res: Response) {
   } catch { res.status(500).json({ error: 'Erro interno' }) }
 }
 export async function addInvestment(req: Request, res: Response) {
-  try { res.status(201).json(await S.createInvestment(uid(req), req.body)) }
+  try {
+    const wealth_location = wealthLocation.parse(req.body?.wealth_location)
+    res.status(201).json(await S.createInvestment(uid(req), { ...req.body, wealth_location }))
+  }
   catch (err) {
+    if (err instanceof z.ZodError) { res.status(400).json({ error: 'Confira onde o valor já está contabilizado.' }); return }
     if (err instanceof Error && /não encontrad[oa]$/.test(err.message)) { res.status(404).json({ error: err.message }); return }
     console.error(err)
     res.status(500).json({ error: 'Erro interno' })
   }
 }
 export async function editInvestment(req: Request, res: Response) {
-  try { res.json(await S.updateInvestment(req.params.id, uid(req), req.body)) }
+  try {
+    const wealth_location = wealthLocation.parse(req.body?.wealth_location)
+    res.json(await S.updateInvestment(req.params.id, uid(req), { ...req.body, wealth_location }))
+  }
   catch (err) { res.status(400).json({ error: err instanceof Error ? err.message : 'Erro' }) }
 }
 export async function removeInvestment(req: Request, res: Response) {

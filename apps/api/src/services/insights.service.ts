@@ -53,7 +53,11 @@ export async function generateInsights(userId: string) {
   const totalInvested = portfolio.reduce((s: number, p: { total_invested: string }) => s + Number(p.total_invested), 0)
   const totalCurrent = portfolio.reduce((s: number, p: { total_current: string }) => s + Math.round(Number(p.total_current) * 100), 0) / 100
   const goalsValue = goals.reduce((s: number, goal: { current_amount: string }) => s + Number(goal.current_amount), 0)
-  const patrimonio = saldo + totalCurrent + goalsValue
+  const wealthInvestments = portfolio.reduce((sum: number, p: { wealth_current?: string; total_current: string }) =>
+    sum + Math.round(Number(p.wealth_current ?? p.total_current) * 100), 0) / 100
+  const wealthGoals = goals.reduce((sum: number, goal: { wealth_location?: string; current_amount: string }) =>
+    (goal.wealth_location ?? 'separate') === 'separate' ? sum + Math.round(Number(goal.current_amount) * 100) : sum, 0) / 100
+  const patrimonio = (Math.round(saldo * 100) + Math.round(wealthInvestments * 100) + Math.round(wealthGoals * 100)) / 100
   const totalProfit = totalCurrent - totalInvested
   const returnPct = totalInvested > 0 ? ((totalProfit / totalInvested) * 100).toFixed(2) : '0'
 
@@ -96,7 +100,10 @@ O Saldo Atual é o dinheiro disponível hoje e já considera receitas recebidas 
 - Sobra prevista no mês (Saldo Atual − contas fixas em aberto − faturas em aberto): ${leftover == null ? `Planejamento incompleto. Faltam: ${missing.join(', ')}.` : `R$ ${leftover.toFixed(2)}`}
 - Saldo Atual informado: ${config?.balance == null ? 'Não informado' : `R$ ${saldo.toFixed(2)}`}
 - Guardado em metas: R$ ${goalsValue.toFixed(2)}
-- Patrimônio total (Saldo Atual + investimentos + metas): R$ ${patrimonio.toFixed(2)}
+- Investimentos contabilizados à parte no patrimônio: R$ ${wealthInvestments.toFixed(2)}
+- Metas contabilizadas à parte no patrimônio: R$ ${wealthGoals.toFixed(2)}
+- Patrimônio total (Saldo Atual + valores à parte): R$ ${patrimonio.toFixed(2)}
+Use esse patrimônio total pronto. Os totais completos de investimentos e metas podem incluir valores que já entram em outra parcela do patrimônio.
 
 === CONTAS FIXAS ===
 ${billsText}

@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatWithInsights, generateInsights } from '../services/insights.service'
 
-const getSpendingLimit = vi.hoisted(() => vi.fn())
+const { getSpendingLimit, getWealthPortfolio, getWealthGoals } = vi.hoisted(() => ({
+  getSpendingLimit: vi.fn(), getWealthPortfolio: vi.fn(), getWealthGoals: vi.fn(),
+}))
+beforeEach(() => {
+  getWealthPortfolio.mockReset().mockResolvedValue([
+    { type_name: 'Reserva', total_invested: '900.00', total_current: '1000.00', wealth_current: '1000.00' },
+    { type_name: 'Ações', total_invested: '300.00', total_current: '200.00', wealth_current: '200.00' },
+  ])
+  getWealthGoals.mockReset().mockResolvedValue([{ current_amount: '300.00', wealth_location: 'separate' }])
+})
 const state = vi.hoisted(() => ({ balance: '100.00' as string | null, invoices: [{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}] }))
 beforeEach(() => { state.balance='100.00';state.invoices=[{card_id:'card',card_name:'Cartão',amount:'200.00',paid:false},{card_id:'paid',card_name:'Fatura paga',amount:'75.00',paid:true}];generateContent.mockReset();getSpendingLimit.mockReset() })
 const { generateContent } = vi.hoisted(() => ({ generateContent: vi.fn(async (_prompt: string) => ({ response: { text: (): string => 'Análise de teste' } })) }))
@@ -16,9 +25,9 @@ vi.mock('../services/finance.service', () => ({
 }))
 vi.mock('../services/investments.service', () => ({
   listInvestments: async () => [],
-  getPortfolioSummary: async () => [{ type_name: 'Reserva', total_invested: '900.00', total_current: '1000.00' }, { type_name: 'Ações', total_invested: '300.00', total_current: '200.00' }],
+  getPortfolioSummary: getWealthPortfolio,
 }))
-vi.mock('../services/goals.service', () => ({ listGoals: async () => [{ current_amount: '300.00' }] }))
+vi.mock('../services/goals.service', () => ({ listGoals: getWealthGoals }))
 
 describe('Patrimônio enviado à IA', () => {
   it('usa o valor atual da carteira e inclui metas uma vez, sem o campo manual antigo', async () => {
@@ -28,13 +37,27 @@ describe('Patrimônio enviado à IA', () => {
     expect(result.summary.leftover).toBe(-200)
     expect(result.summary.patrimonio).toBe(1600)
     const prompt = generateContent.mock.calls[0][0]
-    expect(prompt).toContain('Patrimônio total (Saldo Atual + investimentos + metas): R$ 1600.00')
+    expect(prompt).toContain('Patrimônio total (Saldo Atual + valores à parte): R$ 1600.00')
     expect(prompt).toContain('Guardado em metas: R$ 300.00')
     expect(prompt).toContain('Reserva: investido')
     expect(prompt).not.toContain('99999')
     expect(prompt).toContain('Saldo Atual − contas fixas em aberto − faturas em aberto')
     expect(prompt).toContain('não deve ser somada novamente')
     expect(prompt).toContain('Fatura paga: R$ 75.00 — PAGA')
+  })
+
+  it('desconta os valores já representados e mantém os totais individuais', async () => {
+    getWealthPortfolio.mockResolvedValueOnce([
+      { type_name: 'Reserva', total_invested: '500.00', total_current: '500.00', wealth_current: '200.00' },
+    ])
+    getWealthGoals.mockResolvedValueOnce([
+      { current_amount: '80.00', wealth_location: 'balance' },
+      { current_amount: '200.00', wealth_location: 'investments' },
+      { current_amount: '400.00', wealth_location: 'separate' },
+    ])
+    const result = await generateInsights('alice')
+    expect(result.summary).toMatchObject({ patrimonio: 700, investments: 500, goals: 680 })
+    expect(generateContent.mock.calls[0][0]).toContain('Metas contabilizadas à parte no patrimônio: R$ 400.00')
   })
 })
 
