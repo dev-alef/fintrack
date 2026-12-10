@@ -8,12 +8,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
+import { WealthLocationField, type WealthLocation } from '@/components/wealth-location-field'
+import { clearInsightsCache } from '@/lib/insights-cache'
+
+type GoalLocation = WealthLocation<'investments'>
+const emptyGoal = { title: '', target_amount: '', current_amount: '0', deadline: '', wealth_location: 'separate' as GoalLocation }
 
 const fmt = (v: string | number) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 interface Goal {
   id: string; title: string; target_amount: string
-  current_amount: string; progress_pct: string; deadline?: string
+  current_amount: string; progress_pct: string; deadline?: string; wealth_location?: GoalLocation
 }
 
 export default function Goals() {
@@ -24,7 +29,7 @@ export default function Goals() {
 function GoalsPage({ userId }: { userId: string }) {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ title: '', target_amount: '', current_amount: '0', deadline: '' })
+  const [form, setForm] = useState(emptyGoal)
   // Estado controlado para o input "Guardar" de cada meta (evita getElementById).
   const [addValues, setAddValues] = useState<Record<string, string>>({})
 
@@ -33,33 +38,39 @@ function GoalsPage({ userId }: { userId: string }) {
     queryFn: () => api.get('/goals').then(r => r.data),
   })
 
+  const refresh = () => {
+    clearInsightsCache()
+    return queryClient.invalidateQueries({ queryKey: ['goals', userId] })
+  }
+
   const createMutation = useMutation({
     mutationFn: (data: unknown) => api.post('/goals', data).then(r => r.data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['goals', userId] })
-      setForm({ title: '', target_amount: '', current_amount: '0', deadline: '' })
+      refresh()
+      setForm(emptyGoal)
       setShowForm(false)
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete('/goals/' + id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['goals', userId] }),
+    onSuccess: refresh,
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, current_amount }: { id: string; current_amount: number }) =>
-      api.put('/goals/' + id, { current_amount }).then(r => r.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['goals', userId] }),
+    mutationFn: ({ id, ...data }: { id: string; current_amount?: number; wealth_location?: GoalLocation }) =>
+      api.put('/goals/' + id, data).then(r => r.data),
+    onSuccess: refresh,
   })
 
-  async function handleCreate(e: React.FormEvent) {
+  function handleCreate(e: React.FormEvent) {
     e.preventDefault()
-    await createMutation.mutateAsync({
+    createMutation.mutate({
       title: form.title,
       target_amount: Number(form.target_amount),
       current_amount: Number(form.current_amount),
       deadline: form.deadline || undefined,
+      wealth_location: form.wealth_location,
     })
   }
 
@@ -125,12 +136,18 @@ function GoalsPage({ userId }: { userId: string }) {
                   onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))}
                 />
               </div>
-              <Button type="submit" className="bg-success text-primary-fg hover:opacity-90">
+              <WealthLocationField other="investments" value={form.wealth_location}
+                onChange={wealth_location => setForm(f => ({ ...f, wealth_location }))} />
+              <Button type="submit" disabled={createMutation.isPending} className="bg-success text-primary-fg hover:opacity-90">
                 Criar meta
               </Button>
             </form>
           </CardContent>
         </Card>
+      )}
+
+      {(createMutation.isError || updateMutation.isError) && (
+        <p role="alert" className="text-sm text-danger">Não foi possível salvar a meta. Tente novamente.</p>
       )}
 
       {isLoading ? (
@@ -182,6 +199,15 @@ function GoalsPage({ userId }: { userId: string }) {
                     </p>
                   )}
 
+                  <div className="mb-3">
+                    <WealthLocationField other="investments" itemName={goal.title}
+                      value={updateMutation.isPending && updateMutation.variables?.id === goal.id
+                        ? updateMutation.variables.wealth_location ?? goal.wealth_location ?? 'separate'
+                        : goal.wealth_location ?? 'separate'}
+                      disabled={updateMutation.isPending}
+                      onChange={wealth_location => updateMutation.mutate({ id: goal.id, wealth_location })} />
+                  </div>
+
                   {!done && (
                     <div className="flex gap-2">
                       <Input
@@ -193,7 +219,7 @@ function GoalsPage({ userId }: { userId: string }) {
                         value={addValues[goal.id] ?? ''}
                         onChange={e => setAddValues(v => ({ ...v, [goal.id]: e.target.value }))}
                       />
-                      <Button size="sm" onClick={() => handleAdd(goal)}>
+                      <Button size="sm" disabled={updateMutation.isPending} onClick={() => handleAdd(goal)}>
                         <PiggyBank className="h-4 w-4" aria-hidden="true" />
                         Guardar
                       </Button>

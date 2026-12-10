@@ -1,5 +1,7 @@
 import { query } from '../db/client'
 
+type WealthLocation = 'separate' | 'balance' | 'goals'
+
 // TIPOS DE INVESTIMENTO
 export async function listTypes(userId: string) {
   const result = await query(
@@ -72,7 +74,7 @@ export async function listInvestments(userId: string, month?: number, year?: num
 export async function createInvestment(userId: string, data: {
   type_id: string; name: string; invested_amount: number
   current_value?: number; monthly_rate?: number; target_percent?: number
-  month?: number; year?: number; notes?: string
+  month?: number; year?: number; notes?: string; wealth_location?: WealthLocation
 }) {
   if (data.type_id) {
     const type = await query('SELECT id FROM investment_types WHERE id = $1 AND user_id = $2', [data.type_id, userId])
@@ -80,18 +82,18 @@ export async function createInvestment(userId: string, data: {
   }
 
   const result = await query(
-    `INSERT INTO investments (user_id, type_id, name, invested_amount, current_value, monthly_rate, target_percent, month, year, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+    `INSERT INTO investments (user_id, type_id, name, invested_amount, current_value, monthly_rate, target_percent, month, year, notes, wealth_location)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
     [userId, data.type_id, data.name, data.invested_amount,
      data.current_value ?? data.invested_amount, data.monthly_rate ?? 0,
-     data.target_percent ?? 0, data.month ?? null, data.year ?? null, data.notes ?? null]
+     data.target_percent ?? 0, data.month ?? null, data.year ?? null, data.notes ?? null, data.wealth_location ?? 'separate']
   )
   return result.rows[0]
 }
 
 export async function updateInvestment(id: string, userId: string, data: {
   name?: string; invested_amount?: number; current_value?: number
-  monthly_rate?: number; target_percent?: number; notes?: string
+  monthly_rate?: number; target_percent?: number; notes?: string; wealth_location?: WealthLocation
 }) {
   const result = await query(
     `UPDATE investments SET
@@ -101,9 +103,10 @@ export async function updateInvestment(id: string, userId: string, data: {
        monthly_rate = COALESCE($4, monthly_rate),
        target_percent = COALESCE($5, target_percent),
        notes = COALESCE($6, notes),
+       wealth_location = COALESCE($7, wealth_location),
        updated_at = NOW()
-     WHERE id = $7 AND user_id = $8 RETURNING *`,
-    [data.name, data.invested_amount, data.current_value, data.monthly_rate, data.target_percent, data.notes, id, userId]
+     WHERE id = $8 AND user_id = $9 RETURNING *`,
+    [data.name, data.invested_amount, data.current_value, data.monthly_rate, data.target_percent, data.notes, data.wealth_location, id, userId]
   )
   if (!result.rows[0]) throw new Error('Investimento não encontrado')
   return result.rows[0]
@@ -119,6 +122,7 @@ export async function getPortfolioSummary(userId: string) {
        it.id as type_id, it.name as type_name, it.color, it.icon,
        COALESCE(SUM(i.invested_amount), 0) as total_invested,
        COALESCE(SUM(i.current_value), 0) as total_current,
+       COALESCE(SUM(i.current_value) FILTER (WHERE i.wealth_location = 'separate'), 0) as wealth_current,
        COALESCE(SUM(i.current_value - i.invested_amount), 0) as total_profit,
        COUNT(i.id) as count
      FROM investment_types it

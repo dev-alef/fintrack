@@ -73,6 +73,7 @@ export const goals = pgTable("goals", {
 	targetAmount: numeric("target_amount", { precision: 12, scale:  2 }).notNull(),
 	currentAmount: numeric("current_amount", { precision: 12, scale:  2 }).default('0'),
 	deadline: date(),
+	wealthLocation: text("wealth_location").default("separate").notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow(),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow(),
 }, (table) => [
@@ -81,6 +82,7 @@ export const goals = pgTable("goals", {
 			foreignColumns: [users.id],
 			name: "goals_user_id_fkey"
 		}).onDelete("cascade"),
+	check("goals_wealth_location_check", sql`wealth_location IN ('separate', 'balance', 'investments')`),
 ]);
 
 export const loans = pgTable("loans", {
@@ -245,6 +247,7 @@ export const investments = pgTable("investments", {
 	name: varchar({ length: 100 }).notNull(),
 	investedAmount: numeric("invested_amount", { precision: 12, scale:  2 }).default('0').notNull(),
 	currentValue: numeric("current_value", { precision: 12, scale:  2 }).default('0').notNull(),
+	wealthLocation: text("wealth_location").default("separate").notNull(),
 	monthlyRate: numeric("monthly_rate", { precision: 8, scale:  4 }).default('0'),
 	targetPercent: numeric("target_percent", { precision: 5, scale:  2 }).default('0'),
 	month: integer(),
@@ -264,6 +267,7 @@ export const investments = pgTable("investments", {
 			foreignColumns: [investmentTypes.id],
 			name: "investments_type_id_fkey"
 		}).onDelete("cascade"),
+	check("investments_wealth_location_check", sql`wealth_location IN ('separate', 'balance', 'goals')`),
 	check("investments_month_check", sql`(month >= 1) AND (month <= 12)`),
 ]);
 

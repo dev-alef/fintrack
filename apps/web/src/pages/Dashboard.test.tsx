@@ -52,6 +52,20 @@ describe('Patrimônio no Dashboard', () => {
     expect(html).not.toContain('id="dash-investments"')
   })
 
+  it('exclui valores já contabilizados e mantém o total completo da carteira e a meta em foco', () => {
+    const client = fixture()
+    client.setQueryData(['portfolio', 'alice'], [{ total_current: '1200.00', wealth_current: '0.00' }])
+    client.setQueryData(['goals', 'alice'], [
+      { id: 'linked', title: 'Reserva para viagem', current_amount: '75.00', target_amount: '250.00', progress_pct: '30', wealth_location: 'balance' },
+      { id: 'invested', title: 'Meta investida', current_amount: '20.00', target_amount: '100.00', progress_pct: '20', wealth_location: 'investments' },
+      { id: 'separate', title: 'Meta à parte', current_amount: '300.00', target_amount: '3000.00', progress_pct: '10', wealth_location: 'separate' },
+    ])
+    const html = render(client)
+    expect(cardValue(html, 'Patrimônio total')).toBe(fmt(400))
+    expect(cardValue(html, '> Investimentos')).toBe(fmt(1200))
+    expect(html).toContain('Reserva para viagem')
+  })
+
   it('destaca previsão negativa no único card mensal', () => {
     const client = fixture()
     const now = new Date()

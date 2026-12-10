@@ -9,6 +9,7 @@ const createSchema = z.object({
   target_amount: z.number().positive('Valor alvo deve ser positivo'),
   current_amount: z.number().min(0).optional(),
   deadline: z.string().optional(),
+  wealth_location: z.enum(['separate', 'balance', 'investments']).optional(),
 })
 
 export async function create(req: Request, res: Response): Promise<void> {
@@ -37,9 +38,14 @@ export async function list(req: Request, res: Response): Promise<void> {
 
 export async function update(req: Request, res: Response): Promise<void> {
   try {
-    const goal = await updateGoal(req.params.id, req.user!.userId, req.body)
+    const data = createSchema.partial().parse(req.body)
+    const goal = await updateGoal(req.params.id, req.user!.userId, data)
     res.json(goal)
   } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.issues[0].message })
+      return
+    }
     if (isNotFound(err)) {
       res.status(404).json({ error: (err as Error).message })
       return

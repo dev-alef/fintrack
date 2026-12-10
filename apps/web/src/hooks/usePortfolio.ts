@@ -8,6 +8,7 @@ export interface PortfolioEntry {
   icon: string
   total_invested: string
   total_current: string
+  wealth_current?: string
   total_profit: string
   count: string
 }

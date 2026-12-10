@@ -46,7 +46,7 @@ interface Card { id: string; name: string; due_day: number; color: string }
 interface Bill { id: string; name: string; amount: string; due_day: number; paid?: boolean }
 interface CardExpense { card_id: string; card_name: string; color: string; amount: string; paid?: boolean }
 interface Config { estimated_income: string | null; balance: string | null }
-interface Goal { id: string; title: string; target_amount: string; current_amount: string; progress_pct: string }
+interface Goal { id: string; title: string; target_amount: string; current_amount: string; progress_pct: string; wealth_location?: "separate" | "balance" | "investments" }
 // monthly_breakdown carrega valor e status de pago por mes - e o que a
 // tabela editavel do ano consome.
 type AnnualCard = CartaoDoAno & { annual_total: string }
@@ -185,11 +185,13 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
   const estimatedIncome = Number(config?.estimated_income || 0)
   const investments = portfolio.reduce((sum, entry) => sum + Math.round(Number(entry.total_current) * 100), 0) / 100
   const leftover = planning.previsao.months[0]?.balance ?? null
-  // Metas são um bolso separado neste produto; cada parcela aparece no total.
-  const guardadoEmMetas = goals.reduce((s, g) => s + Number(g.current_amount || 0), 0)
+  const wealthInvestments = portfolio.reduce((sum, entry) =>
+    sum + Math.round(Number(entry.wealth_current ?? entry.total_current) * 100), 0)
+  const wealthGoals = goals.reduce((sum, goal) =>
+    (goal.wealth_location ?? "separate") === "separate" ? sum + Math.round(Number(goal.current_amount) * 100) : sum, 0)
 
   const currentBalance = Number(config?.balance || 0)
-  const patrimonio = currentBalance + investments + guardadoEmMetas
+  const patrimonio = (Math.round(currentBalance * 100) + wealthInvestments + wealthGoals) / 100
 
   // O grafico passou de "ultimos 6 meses" para o ano inteiro. A serie vem do
   // annualSummary, que a tela ja buscava para a tabela do fim da pagina - nao
@@ -379,12 +381,10 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
                   <TrendingUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Patrimônio total
                 </div>
                 <p className="text-xl font-bold text-primary">{fmt(patrimonio)}</p>
-              <p className="mt-1 text-xs text-muted">Saldo Atual + Investimentos + Metas</p>
-                {guardadoEmMetas > 0 && (
-                  <p className="mt-0.5 text-xs text-text-3">
-                    {fmt(currentBalance)} + {fmt(investments)} + {fmt(guardadoEmMetas)} em metas
-                  </p>
-                )}
+                <p className="mt-1 text-xs text-muted">Saldo Atual + investimentos e metas guardados à parte</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {fmt(currentBalance)} no saldo · {fmt(wealthInvestments / 100)} em investimentos à parte · {fmt(wealthGoals / 100)} em metas à parte
+                </p>
               </CardContent>
             </Card>
           </div>
