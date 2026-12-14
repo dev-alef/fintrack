@@ -220,39 +220,31 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
     .sort((a, b) => Number(b.progress_pct) - Number(a.progress_pct))[0]
 
   const byCategory = chartData?.byCategory || []
-
-  /**
-   * "Para onde foi" soma as TRES origens de gasto do mes, nao so as transacoes.
-   *
-   * Antes vinha apenas de `byCategory`, que existe somente para lancamentos
-   * avulsos. Quem organiza o mes por contas fixas e fatura de cartao - a maior
-   * parte das pessoas - via a rosca vazia, ou mostrando uma fatia de farmacia
-   * ao lado de um aluguel invisivel. O grafico dizia menos que nada: dizia
-   * errado.
-   *
-   * A chave e o NOME: conta fixa entra pelo nome dela, fatura pelo nome do
-   * cartao. Nomes iguais viram uma fatia so - o que tambem significa que
-   * lancar "Aluguel" como transacao AVULSA tendo uma conta fixa "Aluguel"
-   * soma os dois. E o comportamento certo para quem usa um registro ou outro,
-   * e some sozinho quando a importacao de extrato entrar e a duplicidade
-   * passar a ser tratada na origem.
-   */
-  const fatiasPorCategoria = useMemo(() => {
-    const porNome = new Map<string, number>()
-
-    const soma = (nome: string | undefined, valor: number) => {
+  const porMesRegistrado = new Map<string, { income: string; expense: string }>(
+    (chartData?.byMonth ?? []).map((item: { month: string; income: string; expense: string }) => [item.month, item]),
+  )
+  const transacoesDoAno = dadosDoAno.map(({ mes }) => {
+    const registro = porMesRegistrado.get(`${year}-${String(mes).padStart(2, '0')}`)
+    return { mes, entrou: Number(registro?.income ?? 0), saiu: Number(registro?.expense ?? 0) }
+  })
+  const categoriasDoMes = useMemo(() => {
+    const receitas = new Map<string, number>()
+    const despesas = new Map<string, number>()
+    const soma = (totais: Map<string, number>, nome: string | undefined, valor: number) => {
       const limpo = nome?.trim()
       if (!limpo || !Number.isFinite(valor) || valor <= 0) return
-      porNome.set(limpo, (porNome.get(limpo) ?? 0) + valor)
+      totais.set(limpo, (totais.get(limpo) ?? 0) + valor)
     }
-
-    for (const c of byCategory as { category: string; total: string }[]) {
-      soma(c.category, Number(c.total))
+    for (const c of byCategory as { category: string; total: string; type: string }[]) {
+      soma(c.type === 'income' ? receitas : despesas, c.category, Number(c.total))
     }
-    for (const b of bills) soma(b.name, Number(b.amount))
-    for (const e of expenses) soma(e.card_name, Number(e.amount))
+    for (const b of bills) soma(despesas, b.name, Number(b.amount))
+    for (const e of expenses) soma(despesas, e.card_name, Number(e.amount))
 
-    return [...porNome].map(([nome, valor]) => ({ nome, valor }))
+    return {
+      receitas: [...receitas].map(([nome, valor]) => ({ nome, valor })),
+      despesas: [...despesas].map(([nome, valor]) => ({ nome, valor })),
+    }
   }, [byCategory, bills, expenses])
 
   const isInitialLoading = bridgeLoading || cardsLoading || billsLoading || expensesLoading || configLoading || annualLoading || annualCardsLoading || chartLoading || goalsLoading || portfolioLoading
@@ -638,10 +630,11 @@ function DashboardPage({ userId, name }: { userId: string; name: string }) {
         ) : annualLoading || annualCardsLoading ? (
           <LoadingState title="Carregando o gráfico anual…" description="Organizando as entradas e saídas do ano." />
         ) : (
-          <GraficoAno dados={dadosDoAno} mesAtual={month} onMesChange={setMonth} formata={fmt} />
+          <GraficoAno dados={dadosDoAno} registrado={transacoesDoAno} carregandoRegistrado={chartLoading}
+            erroRegistrado={chartError} mesAtual={month} onMesChange={setMonth} formata={fmt} />
         )}
         <DonutCategorias
-          fatias={fatiasPorCategoria} ano={year} mes={month} meses={MESES} onMesChange={setMonth}
+          despesas={categoriasDoMes.despesas} receitas={categoriasDoMes.receitas} ano={year} mes={month} meses={MESES} onMesChange={setMonth}
           carregando={chartLoading || billsLoading || expensesLoading}
           erro={chartError || billsError || expensesError} formata={fmt}
         />

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   createTransaction,
   listTransactions,
+  listCategories,
   getTransactionById,
   updateTransaction,
   deleteTransaction,
@@ -10,10 +11,10 @@ import {
 } from '../services/transaction.service'
 
 const createSchema = z.object({
-  title: z.string().min(1, 'Título é obrigatório'),
-  amount: z.number().positive('Valor deve ser positivo'),
+  title: z.string().trim().min(1, 'Título é obrigatório').max(200),
+  amount: z.number().min(0.01, 'Valor deve ser de pelo menos R$ 0,01').max(9_999_999_999.99),
   type: z.enum(['income', 'expense'], { message: 'Tipo deve ser income ou expense' }),
-  date: z.string().min(1, 'Data é obrigatória'),
+  date: z.iso.date('Informe uma data válida'),
   category_id: z.string().uuid().optional(),
   notes: z.string().optional(),
 })
@@ -23,7 +24,7 @@ const updateSchema = createSchema.partial()
 export async function create(req: Request, res: Response): Promise<void> {
   try {
     const userId = req.user!.userId
-    const data = createSchema.parse(req.body)
+    const data = createSchema.extend({ category_name: z.string().trim().max(100).optional() }).parse(req.body)
     const transaction = await createTransaction(userId, data)
     res.status(201).json(transaction)
   } catch (err) {
@@ -37,6 +38,14 @@ export async function create(req: Request, res: Response): Promise<void> {
     }
     console.error(err)
     res.status(500).json({ error: 'Erro interno do servidor' })
+  }
+}
+
+export async function categories(req: Request, res: Response): Promise<void> {
+  try {
+    res.json(await listCategories(req.user!.userId))
+  } catch {
+    res.status(500).json({ error: 'Não foi possível carregar as categorias' })
   }
 }
 

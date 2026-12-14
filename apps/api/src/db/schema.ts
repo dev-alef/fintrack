@@ -42,6 +42,7 @@ export const transactions = pgTable("transactions", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	userId: uuid("user_id"),
 	categoryId: uuid("category_id"),
+	balanceConfigId: uuid("balance_config_id").references(() => monthlyConfig.id, { onDelete: "set null" }),
 	title: varchar({ length: 200 }).notNull(),
 	amount: numeric({ precision: 12, scale:  2 }).notNull(),
 	type: varchar({ length: 10 }).notNull(),

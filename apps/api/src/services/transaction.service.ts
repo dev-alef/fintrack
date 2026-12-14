@@ -1,4 +1,5 @@
-import { query } from '../db/client'
+import type { PoolClient } from 'pg'
+import pool, { query } from '../db/client'
 
 interface TransactionFilters {
   userId: string
@@ -10,29 +11,80 @@ interface TransactionFilters {
   limit?: number
 }
 
-export async function createTransaction(
-  userId: string,
-  data: {
-    title: string
-    amount: number
-    type: 'income' | 'expense'
-    date: string
-    category_id?: string
-    notes?: string
-  }
-) {
-  if (data.category_id) {
-    const category = await query('SELECT id FROM categories WHERE id = $1 AND user_id = $2', [data.category_id, userId])
-    if (category.rows.length === 0) throw new Error('Categoria não encontrada')
-  }
+type Tipo = 'income' | 'expense'
 
-  const result = await query(
-    `INSERT INTO transactions (user_id, title, amount, type, date, category_id, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING *`,
-    [userId, data.title, data.amount, data.type, data.date, data.category_id || null, data.notes || null]
-  )
-  return result.rows[0]
+interface TransactionInput {
+  title: string
+  amount: number
+  type: Tipo
+  date: string
+  category_id?: string
+  notes?: string
+}
+
+async function withTransaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await run(client)
+    await client.query('COMMIT')
+    return result
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+const signed = (amount: string | number, type: Tipo) => type === 'income' ? String(amount) : '-' + amount
+
+async function assertCategory(client: PoolClient, userId: string, id?: string) {
+  if (!id) return
+  const result = await client.query('SELECT id FROM categories WHERE id = $1 AND user_id = $2', [id, userId])
+  if (!result.rowCount) throw new Error('Categoria não encontrada')
+}
+
+export async function listCategories(userId: string) {
+  const result = await query('SELECT name FROM categories WHERE user_id = $1 GROUP BY name ORDER BY name', [userId])
+  return result.rows.map(row => row.name as string)
+}
+
+export async function createTransaction(userId: string, data: TransactionInput & { category_name?: string }) {
+  return withTransaction(async client => {
+    await assertCategory(client, userId, data.category_id)
+    const balance = await client.query(
+      `WITH today AS (SELECT (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AS date)
+       INSERT INTO monthly_config (user_id, month, year, estimated_income, balance)
+       SELECT $1, EXTRACT(MONTH FROM date), EXTRACT(YEAR FROM date), NULL, ROUND($2::numeric, 2) FROM today
+       ON CONFLICT (user_id, month, year) DO UPDATE
+       SET balance = COALESCE(monthly_config.balance, 0) + EXCLUDED.balance, updated_at = NOW()
+       RETURNING id`,
+      [userId, signed(data.amount, data.type)],
+    )
+
+    // The balance upsert serializes new entries for this user in the current month.
+    let categoryId = data.category_id
+    if (!categoryId && data.category_name) {
+      const existing = await client.query(
+        'SELECT id FROM categories WHERE user_id = $1 AND LOWER(name) = LOWER($2) ORDER BY id LIMIT 1',
+        [userId, data.category_name],
+      )
+      const category = existing.rows[0] || (await client.query(
+        'INSERT INTO categories (user_id, name) VALUES ($1, $2) RETURNING id',
+        [userId, data.category_name],
+      )).rows[0]
+      categoryId = category.id
+    }
+
+    const result = await client.query(
+      `INSERT INTO transactions (user_id, title, amount, type, date, category_id, notes, balance_config_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [userId, data.title, data.amount, data.type, data.date, categoryId ?? null, data.notes ?? null, balance.rows[0].id],
+    )
+    return result.rows[0]
+  })
 }
 
 export async function listTransactions(filters: TransactionFilters) {
@@ -103,43 +155,56 @@ export async function getTransactionById(id: string, userId: string) {
   return result.rows[0] || null
 }
 
-export async function updateTransaction(
-  id: string,
-  userId: string,
-  data: {
-    title?: string
-    amount?: number
-    type?: 'income' | 'expense'
-    date?: string
-    category_id?: string
-    notes?: string
-  }
-) {
-  const transaction = await getTransactionById(id, userId)
-  if (!transaction) throw new Error('Transação não encontrada')
+export async function updateTransaction(id: string, userId: string, data: Partial<TransactionInput>) {
+  return withTransaction(async client => {
+    const previous = (await client.query(
+      'SELECT amount, type, balance_config_id FROM transactions WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [id, userId],
+    )).rows[0]
+    if (!previous) throw new Error('Transação não encontrada')
+    await assertCategory(client, userId, data.category_id)
 
-  const result = await query(
-    `UPDATE transactions
-     SET title = COALESCE($1, title),
-         amount = COALESCE($2, amount),
-         type = COALESCE($3, type),
-         date = COALESCE($4, date),
-         category_id = COALESCE($5, category_id),
-         notes = COALESCE($6, notes),
-         updated_at = NOW()
-     WHERE id = $7 AND user_id = $8
-     RETURNING *`,
-    [data.title, data.amount, data.type, data.date, data.category_id, data.notes, id, userId]
+    const result = await client.query(
+      `UPDATE transactions
+       SET title = COALESCE($1, title),
+           amount = COALESCE($2, amount),
+           type = COALESCE($3, type),
+           date = COALESCE($4, date),
+           category_id = COALESCE($5, category_id),
+           notes = COALESCE($6, notes),
+           updated_at = NOW()
+       WHERE id = $7 AND user_id = $8
+       RETURNING *`,
+      [data.title, data.amount, data.type, data.date, data.category_id, data.notes, id, userId],
+    )
+    const updated = result.rows[0]
+    if (previous.balance_config_id && (previous.amount !== updated.amount || previous.type !== updated.type)) {
+      await adjustBalance(client, userId, previous.balance_config_id, signed(previous.amount, previous.type), signed(updated.amount, updated.type))
+    }
+    return updated
+  })
+}
+
+async function adjustBalance(client: PoolClient, userId: string, configId: string, before: string, after: string) {
+  await client.query(
+    'UPDATE monthly_config SET balance = balance + $4::numeric - $3::numeric, updated_at = NOW() WHERE id = $1 AND user_id = $2 AND balance IS NOT NULL',
+    [configId, userId, before, after],
   )
-  return result.rows[0]
 }
 
 export async function deleteTransaction(id: string, userId: string) {
-  const transaction = await getTransactionById(id, userId)
-  if (!transaction) throw new Error('Transação não encontrada')
+  return withTransaction(async client => {
+    const transaction = (await client.query(
+      'DELETE FROM transactions WHERE id = $1 AND user_id = $2 RETURNING amount, type, balance_config_id',
+      [id, userId],
+    )).rows[0]
+    if (!transaction) throw new Error('Transação não encontrada')
 
-  await query('DELETE FROM transactions WHERE id = $1 AND user_id = $2', [id, userId])
-  return true
+    if (transaction.balance_config_id) {
+      await adjustBalance(client, userId, transaction.balance_config_id, signed(transaction.amount, transaction.type), '0')
+    }
+    return true
+  })
 }
 
 export async function getSummary(userId: string, month?: string, year?: string) {
@@ -187,7 +252,10 @@ export async function getSummary(userId: string, month?: string, year?: string) 
     params
   )
 
-  // Por mês (últimos 6 meses)
+  // Ano inteiro para o gráfico anual. Consultas sem ano mantêm a janela anterior.
+  const monthRange = year
+    ? 't.date >= make_date($2, 1, 1) AND t.date < make_date($2 + 1, 1, 1)'
+    : "t.date >= NOW() - INTERVAL '6 months'"
   const byMonthResult = await query(
     `SELECT
        TO_CHAR(t.date, 'YYYY-MM') as month,
@@ -195,10 +263,10 @@ export async function getSummary(userId: string, month?: string, year?: string) 
        COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) as expense
      FROM transactions t
      WHERE t.user_id = $1
-       AND t.date >= NOW() - INTERVAL '6 months'
+       AND ${monthRange}
      GROUP BY TO_CHAR(t.date, 'YYYY-MM')
      ORDER BY month ASC`,
-    [userId]
+    year ? [userId, Number(year)] : [userId]
   )
 
   return {

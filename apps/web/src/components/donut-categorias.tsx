@@ -7,7 +7,8 @@ const PERCENTUAL = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFra
 export type FatiaCategoria = { nome: string; valor: number }
 
 type Props = {
-  fatias: FatiaCategoria[]
+  despesas: FatiaCategoria[]
+  receitas: FatiaCategoria[]
   ano: number
   mes: number
   meses: string[]
@@ -17,13 +18,15 @@ type Props = {
   formata: (valor: number) => string
 }
 
-export function DonutCategorias({ fatias, ano, mes, meses, onMesChange, carregando, erro, formata }: Props) {
+export function DonutCategorias({ despesas, receitas, ano, mes, meses, onMesChange, carregando, erro, formata }: Props) {
+  const [tipo, setTipo] = useState<"despesas" | "receitas">("despesas")
+  const fatias = tipo === "receitas" ? receitas : despesas
   return (
     <section className="min-w-0 rounded-2xl border border-border bg-surface p-4 sm:p-6" aria-label="Para onde foi">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl text-text" style={{ fontFamily: "var(--font-heading)" }}>Para onde foi</h2>
         <select
-          aria-label="Mês dos gastos"
+          aria-label="Mês das categorias"
           className="rounded-lg border border-border bg-field px-2 py-1.5 text-sm text-text focus-visible:outline-2 focus-visible:outline-ring"
           value={mes}
           onChange={event => onMesChange(Number(event.target.value))}
@@ -32,25 +35,31 @@ export function DonutCategorias({ fatias, ano, mes, meses, onMesChange, carregan
         </select>
       </div>
 
+      <div className="mt-2 flex gap-2" role="group" aria-label="Tipo de movimento por categoria">
+        <button type="button" aria-pressed={tipo === "despesas"} onClick={() => setTipo("despesas")}
+          className="rounded-md px-2 py-1 text-xs text-muted aria-pressed:bg-surface-2 aria-pressed:text-text">Despesas</button>
+        <button type="button" aria-pressed={tipo === "receitas"} onClick={() => setTipo("receitas")}
+          className="rounded-md px-2 py-1 text-xs text-muted aria-pressed:bg-surface-2 aria-pressed:text-text">Receitas</button>
+      </div>
       {erro ? (
-        <p role="alert" className="mt-4 text-sm text-muted">Não foi possível carregar os gastos do mês.</p>
+        <p role="alert" className="mt-4 text-sm text-muted">Não foi possível carregar as categorias do mês.</p>
       ) : carregando ? (
-        <LoadingState title="Carregando gastos do mês…" variant="inline" className="mt-4" />
+        <LoadingState title="Carregando categorias do mês…" variant="inline" className="mt-4" />
       ) : (
-        <Distribuicao key={`${ano}-${mes}`} fatias={fatias} formata={formata} />
+        <Distribuicao key={`${ano}-${mes}-${tipo}`} fatias={fatias} tipo={tipo} formata={formata} />
       )}
     </section>
   )
 }
 
-function Distribuicao({ fatias, formata }: Pick<Props, "fatias" | "formata">) {
+function Distribuicao({ fatias, tipo, formata }: { fatias: FatiaCategoria[]; tipo: "despesas" | "receitas"; formata: Props["formata"] }) {
   const [nomeSelecionado, selecionar] = useState<string>()
   const ordenadas = [...fatias].sort((a, b) => b.valor - a.valor)
   const total = ordenadas.reduce((soma, fatia) => soma + fatia.valor, 0)
   const selecionada = ordenadas.find(fatia => fatia.nome === nomeSelecionado) ?? ordenadas[0]
 
   if (!selecionada || total <= 0) {
-    return <p className="mt-4 text-sm text-muted">Nada lançado neste mês ainda. Contas fixas, faturas e transações aparecem aqui por nome.</p>
+    return <p className="mt-4 text-sm text-muted">Nenhuma {tipo === "receitas" ? "receita" : "despesa"} para este mês.</p>
   }
 
   let inicio = 0
@@ -67,7 +76,7 @@ function Distribuicao({ fatias, formata }: Pick<Props, "fatias" | "formata">) {
     <>
       <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
         <strong className="text-xl font-bold tabular-nums text-text">{formata(total)}</strong>
-        em gastos do mês
+        {tipo === "receitas" ? "em receitas registradas" : "em despesas, contas fixas e faturas"}
       </p>
 
       <div className="mt-3 grid grid-cols-[minmax(5rem,7rem)_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)] sm:gap-4">
