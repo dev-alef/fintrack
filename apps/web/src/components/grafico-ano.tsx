@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 const MES_CURTO = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" })
 const MES_LONGO = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" })
 const ESCALA = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 2 })
@@ -11,12 +13,21 @@ export type MesDoAno = { mes: number; entrou: number; saiu: number }
 
 type Props = {
   dados: MesDoAno[]
+  registrado: MesDoAno[]
+  carregandoRegistrado: boolean
+  erroRegistrado: boolean
   mesAtual: number
   onMesChange: (mes: number) => void
   formata: (valor: number) => string
 }
 
-export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
+export function GraficoAno({ dados: planejado, registrado, carregandoRegistrado, erroRegistrado, mesAtual, onMesChange, formata }: Props) {
+  const [modo, setModo] = useState<"planejado" | "registrado">("planejado")
+  const dados = modo === "registrado" ? registrado : planejado
+  const series = modo === "registrado"
+    ? [{ ...SERIES[0], titulo: "Receitas registradas" }, { ...SERIES[1], titulo: "Despesas registradas" }]
+    : SERIES
+  const status = modo === "registrado" && (erroRegistrado ? "Não foi possível carregar as transações do ano." : carregandoRegistrado ? "Carregando transações…" : null)
   const valores = dados.flatMap(({ entrou, saiu }) => [entrou, saiu])
   const minimo = Math.min(0, ...valores)
   const maximo = Math.max(0, ...valores)
@@ -39,8 +50,14 @@ export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
       <h2 className="text-xl text-text" style={{ fontFamily: "var(--font-heading)" }}>
         Entradas e saídas no ano
       </h2>
+      <div className="mt-2 flex gap-2" role="group" aria-label="Dados do gráfico anual">
+        <button type="button" aria-pressed={modo === "planejado"} onClick={() => setModo("planejado")}
+          className="rounded-md px-2 py-1 text-xs text-muted aria-pressed:bg-surface-2 aria-pressed:text-text">Planejado</button>
+        <button type="button" aria-pressed={modo === "registrado"} onClick={() => setModo("registrado")}
+          className="rounded-md px-2 py-1 text-xs text-muted aria-pressed:bg-surface-2 aria-pressed:text-text">Registrado</button>
+      </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-        {SERIES.map(serie => (
+        {series.map(serie => (
           <span key={serie.campo} className="flex items-center gap-1.5">
             <span className="size-2.5 rounded-full" style={{ background: serie.cor }} aria-hidden="true" />
             {serie.titulo}
@@ -48,7 +65,7 @@ export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
         ))}
       </div>
 
-      {dados.length > 0 && (
+      {status ? <p role={erroRegistrado ? "alert" : "status"} className="mt-3 text-sm text-muted">{status}</p> : dados.length > 0 && (
         <>
           <div className="mt-5 grid grid-cols-[2.75rem_minmax(0,1fr)]">
             <div className="relative mb-7 text-[10px] whitespace-nowrap text-muted" aria-hidden="true">
@@ -93,7 +110,7 @@ export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
                 ))}
                 {atual && <line x1={x(indiceAtual)} x2={x(indiceAtual)} y1="0" y2={altura}
                   stroke="var(--link)" strokeDasharray="4 4" />}
-                {SERIES.map(serie => (
+                {series.map(serie => (
                   <polyline key={serie.campo} fill="none" stroke={serie.cor} strokeWidth="2.5"
                     strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
                     points={dados.map((dado, indice) => `${x(indice)},${y(dado[serie.campo])}`).join(" ")} />
@@ -101,7 +118,7 @@ export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
               </svg>
               {atual && (
                 <div className="pointer-events-none absolute inset-x-0 top-0 bottom-7" aria-hidden="true">
-                  {SERIES.map(serie => (
+                  {series.map(serie => (
                     <span key={serie.campo} className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface"
                       style={{
                         left: `${100 * x(indiceAtual) / largura}%`,
@@ -117,7 +134,7 @@ export function GraficoAno({ dados, mesAtual, onMesChange, formata }: Props) {
           {atual && (
             <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3" aria-live="polite" aria-atomic="true">
               {[
-                ...SERIES.map(serie => ({ titulo: serie.titulo, cor: serie.cor, valor: atual[serie.campo] })),
+                ...series.map(serie => ({ titulo: serie.titulo, cor: serie.cor, valor: atual[serie.campo] })),
                 { titulo: "Diferença no mês", cor: diferenca >= 0 ? "var(--income)" : "var(--expense)", valor: diferenca },
               ].map(({ titulo, cor, valor }) => (
                 <div key={titulo} className="min-w-0">
